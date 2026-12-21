@@ -1,0 +1,877 @@
+{
+  "_note": "EXAMPLE ONLY - 示意输出：由 scripts/parse_pdf.py 对 examples/make_sample.py 生成的合成样例 PDF 解析而来；非任何正式测评案例的结果。",
+  "schema": "reading01.parse/v1",
+  "input": {
+    "pdf": "sample_two_column.pdf",
+    "sha256": "32627753fc5d1cfbb6e07d694e3203458e5022fff4637eec2c9054ff79ac0bff",
+    "size_bytes": 7591
+  },
+  "status": "partial",
+  "document": {
+    "title": null,
+    "authors": [],
+    "abstract": null,
+    "sections": [
+      {
+        "title": "Deterministic Two-Column Parsing of Scientific PDFs",
+        "level": 1,
+        "page": 1,
+        "paragraphs": [
+          {
+            "text": "A. Example^{1}, B. Sample^{2}, C. Tester^{1}",
+            "page": 1,
+            "bbox": [
+              220.29,
+              103.28,
+              374.99,
+              119.04
+            ],
+            "x0_first": 220.29,
+            "column": -2,
+            "lines": 1,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          },
+          {
+            "text": "Abstract. We describe a synthetic two-column paper whose layout exercises column detection, running header removal, table extraction, formula preservation and evidence anchoring. The paper contains no real scientific claim; every string is written for parser testing. Section 2 introduces the layout, Section 2.1 the equation, and Table 1 reports the control parameters.",
+            "page": 1,
+            "bbox": [
+              71.02,
+              122.06,
+              524.06,
+              166.74
+            ],
+            "x0_first": 71.02,
+            "column": -1,
+            "lines": 4,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          }
+        ]
+      },
+      {
+        "title": "1 Introduction",
+        "level": 1,
+        "page": 1,
+        "paragraphs": [
+          {
+            "text": "Two-column layouts are the default in life-science and physics publishing. A naive text extractor concatenates the right column of one paragraph onto the left column of the next, producing sentences that read fluently but are wrong. Column-aware reading order is therefore a prerequisite for any downstream question answering or knowledge extraction step. Running headers and page numbers must be removed before paragraph assembly, otherwise they appear in the middle of the body text. This test paper repeats the same header on every page so that the removal rule can be verified by inspection.",
+            "page": 1,
+            "bbox": [
+              57.02,
+              198.05,
+              280.74,
+              339.26
+            ],
+            "x0_first": 67.02,
+            "column": 0,
+            "lines": 12,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          }
+        ]
+      },
+      {
+        "title": "2 Methods",
+        "level": 1,
+        "page": 1,
+        "paragraphs": [
+          {
+            "text": "The parser estimates a body font size from character-weighted medians, detects vertical gutters from an x-coverage histogram, assigns every line to a column interval, and keeps full-width elements at their true vertical position. Paragraph boundaries follow vertical gaps and indentation changes within a column.",
+            "page": 1,
+            "bbox": [
+              57.02,
+              364.85,
+              278.32,
+              433.66
+            ],
+            "x0_first": 67.02,
+            "column": 0,
+            "lines": 6,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          }
+        ]
+      },
+      {
+        "title": "2.1 Signal model",
+        "level": 2,
+        "page": 1,
+        "paragraphs": [
+          {
+            "text": "The response is modelled as a Gaussian with noise, giving Equation (1):",
+            "page": 1,
+            "bbox": [
+              57.02,
+              454.25,
+              265.86,
+              477.46
+            ],
+            "x0_first": 67.02,
+            "column": 0,
+            "lines": 2,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          },
+          {
+            "text": "y = a^{2} sin(t) + e, (1)",
+            "page": 1,
+            "bbox": [
+              67.02,
+              478.6,
+              145.89,
+              492.86
+            ],
+            "x0_first": 67.02,
+            "column": 0,
+            "lines": 1,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": true
+          },
+          {
+            "text": "where t is the phase, a the amplitude and e Gaussian noise. The superscript and the equation number must survive extraction verbatim.",
+            "page": 1,
+            "bbox": [
+              57.02,
+              496.45,
+              270.19,
+              531.06
+            ],
+            "x0_first": 67.02,
+            "column": 0,
+            "lines": 3,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          }
+        ]
+      },
+      {
+        "title": "3 Results",
+        "level": 1,
+        "page": 1,
+        "paragraphs": [
+          {
+            "text": "Table 1 lists the synthetic control parameters used in every run. The table is a real Platypus table, so cell ownership and row order can be checked against the PDF.",
+            "page": 1,
+            "bbox": [
+              57.02,
+              556.65,
+              280.73,
+              591.26
+            ],
+            "x0_first": 67.02,
+            "column": 0,
+            "lines": 3,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          },
+          {
+            "text": "Table 1. Synthetic control parameters. Amplitude and phase are unitless test values, not measurements.",
+            "page": 1,
+            "bbox": [
+              57.02,
+              657.92,
+              272.88,
+              677.97
+            ],
+            "x0_first": 57.02,
+            "column": 0,
+            "lines": 2,
+            "confidence": 1.0,
+            "is_caption": true,
+            "is_equation": false
+          },
+          {
+            "text": "Figure 1 shows the vector drawing that the figure detector must pick up; it carries no scientific meaning.",
+            "page": 1,
+            "bbox": [
+              57.02,
+              683.05,
+              261.11,
+              706.26
+            ],
+            "x0_first": 67.02,
+            "column": 0,
+            "lines": 2,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          },
+          {
+            "text": "Figure 1. Placeholder vector block standing in for a plotted figure.",
+            "page": 1,
+            "bbox": [
+              57.02,
+              762.28,
+              277.95,
+              772.78
+            ],
+            "x0_first": 57.02,
+            "column": 0,
+            "lines": 1,
+            "confidence": 1.0,
+            "is_caption": true,
+            "is_equation": false
+          },
+          {
+            "text": "After extraction, the caption of Table 1 must stay attached to the table and the caption of Figure 1 attached to the drawing, even though both sit in the right column.",
+            "page": 1,
+            "bbox": [
+              313.56,
+              180.05,
+              531.57,
+              214.66
+            ],
+            "x0_first": 323.56,
+            "column": 1,
+            "lines": 3,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          },
+          {
+            "text": "Cross-page continuation is exercised by this paper as well: the discussion and reference list intentionally overflow onto the second page, so a parser must keep the reading order stable when a paragraph continues on the next page instead of restarting the column walk mid-paragraph.",
+            "page": 1,
+            "bbox": [
+              313.56,
+              218.25,
+              538.2,
+              275.66
+            ],
+            "x0_first": 323.56,
+            "column": 1,
+            "lines": 5,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          },
+          {
+            "text": "Reproducibility requires that the same input always yields the same block sequence. The self-check script therefore runs the parser twice and compares the JSON output byte for byte, failing loudly on any nondeterminism introduced by sorting or hashing.",
+            "page": 1,
+            "bbox": [
+              313.56,
+              279.25,
+              531.05,
+              336.66
+            ],
+            "x0_first": 323.56,
+            "column": 1,
+            "lines": 5,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          }
+        ]
+      },
+      {
+        "title": "4 Discussion",
+        "level": 1,
+        "page": 1,
+        "paragraphs": [
+          {
+            "text": "The main failure modes are: missing text layer, gutters narrower than the detection threshold, and tables whose rules are absent so that column boundaries must be inferred. Each failure is reported in the uncertainty list instead of being silently patched.",
+            "page": 1,
+            "bbox": [
+              313.56,
+              362.25,
+              530.51,
+              419.66
+            ],
+            "x0_first": 323.56,
+            "column": 1,
+            "lines": 5,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          },
+          {
+            "text": "Because the pipeline is deterministic, repeated runs on the same file produce byte-identical result.json apart from timestamps, which makes auditing straightforward.",
+            "page": 1,
+            "bbox": [
+              313.56,
+              423.25,
+              532.44,
+              457.86
+            ],
+            "x0_first": 323.56,
+            "column": 1,
+            "lines": 3,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          }
+        ]
+      },
+      {
+        "title": "5 Limitations",
+        "level": 1,
+        "page": 1,
+        "paragraphs": [
+          {
+            "text": "The synthetic paper covers two text columns, a spanning abstract, one ruled table, one vector figure and one numbered equation. It does not cover marginal notes, rotated captions or colour-coded multi-part figures, so those paths stay untested here and must be exercised with real literature instead. Font coverage is limited to the standard Latin fonts, which is why the equation uses ASCII letters rather than Greek symbols. Real papers embed Greek and math glyphs; the parser preserves whatever codepoints the extractor recovers and flags the rest as unreadable instead of guessing. Finally, the third page of this file is intentionally an image-only page with no text layer, so a complete run must report a partial status with the page listed in the uncertainty field rather than inventing content for it.",
+            "page": 1,
+            "bbox": [
+              313.56,
+              483.45,
+              538.23,
+              674.26
+            ],
+            "x0_first": 323.56,
+            "column": 1,
+            "lines": 16,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          }
+        ]
+      },
+      {
+        "title": "6 Outlook",
+        "level": 1,
+        "page": 1,
+        "paragraphs": [
+          {
+            "text": "The first extension target is cross-page table merging, where a table continues on the following page with a repeated header row that must be detected and dropped instead of being treated as new data rows.",
+            "page": 1,
+            "bbox": [
+              313.56,
+              699.85,
+              528.69,
+              745.86
+            ],
+            "x0_first": 323.56,
+            "column": 1,
+            "lines": 4,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          },
+          {
+            "text": "The second target is footnote handling: footnote markers appear as superscripts in the body text while the note itself sits above the footer band, so the parser must",
+            "page": 1,
+            "bbox": [
+              313.56,
+              749.45,
+              531.04,
+              784.06
+            ],
+            "x0_first": 323.56,
+            "column": 1,
+            "lines": 3,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          },
+          {
+            "text": "keep the marker and the note separately addressable for verification. The third target is caption-language independence. Scientific captions appear in English, Chinese and mixed form, so the caption rule must match both Figure 1. and",
+            "page": 2,
+            "bbox": [
+              57.02,
+              62.05,
+              273.09,
+              123.46
+            ],
+            "x0_first": 57.02,
+            "column": 0,
+            "lines": 5,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          },
+          {
+            "text": "Fig. 1: variants without hard-coding a single vocabulary.",
+            "page": 2,
+            "bbox": [
+              57.02,
+              123.05,
+              269.25,
+              134.86
+            ],
+            "x0_first": 57.02,
+            "column": 0,
+            "lines": 1,
+            "confidence": 1.0,
+            "is_caption": true,
+            "is_equation": false
+          },
+          {
+            "text": "These extensions follow the same design rule as the current pipeline: every heuristic must either hold or report itself as uncertain, and no output unit may be reconstructed from a guess.",
+            "page": 2,
+            "bbox": [
+              57.02,
+              138.45,
+              281.72,
+              184.46
+            ],
+            "x0_first": 67.02,
+            "column": 0,
+            "lines": 4,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          }
+        ]
+      },
+      {
+        "title": "References",
+        "level": 1,
+        "page": 2,
+        "paragraphs": [
+          {
+            "text": "[1] Example A. Column-aware text extraction for scholarly PDFs. J. Synth. Layout 3 (2024) 11-19. [2] Sample B, Tester C. Evidence anchors for machine reading. Preprint, 2025. [3] Placeholder D. Tables without rules: a failure catalogue. J. Synth. Layout 5 (2026) 1-9.",
+            "page": 2,
+            "bbox": [
+              57.02,
+              210.11,
+              279.39,
+              278.83
+            ],
+            "x0_first": 57.02,
+            "column": 0,
+            "lines": 6,
+            "confidence": 1.0,
+            "is_caption": false,
+            "is_equation": false
+          }
+        ]
+      }
+    ],
+    "tables": [
+      {
+        "id": "T1",
+        "page": 1,
+        "bbox": [
+          44.65,
+          595.49,
+          294.09,
+          655.49
+        ],
+        "n_rows": 4,
+        "n_cols": 4,
+        "rows": [
+          [
+            "Run",
+            "Amplitude a",
+            "Phase (deg)",
+            "Noise sd"
+          ],
+          [
+            "R1",
+            "1.00",
+            "0",
+            "0.05"
+          ],
+          [
+            "R2",
+            "1.25",
+            "30",
+            "0.05"
+          ],
+          [
+            "R3",
+            "1.50",
+            "60",
+            "0.10"
+          ]
+        ],
+        "method": "pymupdf.find_tables",
+        "caption": "Table 1. Synthetic control parameters. Amplitude and phase are unitless test values, not measurements.",
+        "caption_page": 1
+      }
+    ],
+    "figures": [
+      {
+        "id": "F1",
+        "page": 1,
+        "bbox": [
+          129.68,
+          714.49,
+          209.06,
+          759.85
+        ],
+        "detector": "page.get_drawings",
+        "figure_kind": "figure",
+        "caption": "Figure 1. Placeholder vector block standing in for a plotted figure.",
+        "caption_page": 1
+      },
+      {
+        "id": "F2",
+        "page": 3,
+        "bbox": [
+          71.4,
+          126.3,
+          523.6,
+          463.1
+        ],
+        "detector": "page.get_drawings",
+        "figure_kind": "figure",
+        "caption": null,
+        "caption_page": null
+      }
+    ],
+    "formulas": [
+      {
+        "label": "1",
+        "text": "y = a^{2} sin(t) + e,   (1)",
+        "page": 1,
+        "bbox": [
+          67.02362060546875,
+          478.59686279296875,
+          145.8925018310547,
+          492.8642883300781
+        ]
+      }
+    ],
+    "references": [
+      {
+        "page": 2,
+        "bbox": [
+          57.02,
+          210.11,
+          279.39,
+          278.83
+        ],
+        "text": "[1] Example A. Column-aware text extraction for scholarly PDFs. J. Synth. Layout 3 (2024) 11-19."
+      },
+      {
+        "page": 2,
+        "bbox": [
+          57.02,
+          210.11,
+          279.39,
+          278.83
+        ],
+        "text": "[2] Sample B, Tester C. Evidence anchors for machine reading. Preprint, 2025."
+      },
+      {
+        "page": 2,
+        "bbox": [
+          57.02,
+          210.11,
+          279.39,
+          278.83
+        ],
+        "text": "[3] Placeholder D. Tables without rules: a failure catalogue. J. Synth. Layout 5 (2026) 1-9."
+      }
+    ]
+  },
+  "uncertainty": [
+    "pages_without_text_layer:[3]"
+  ],
+  "stats": {
+    "pages": 3,
+    "paragraphs": 32,
+    "tables": 1,
+    "figures": 2,
+    "formulas": 1,
+    "references": 3,
+    "text_coverage": 1.0,
+    "body_font_size": 8.6,
+    "scanned_pages": [
+      3
+    ]
+  },
+  "engine": {
+    "engine": "pymupdf",
+    "pages": 3,
+    "pdf_metadata": {
+      "format": "PDF 1.4",
+      "title": "Deterministic two-column test paper",
+      "author": "Skill self-test",
+      "subject": "(unspecified)",
+      "creator": "(unspecified)",
+      "producer": "ReportLab PDF Library - (opensource)",
+      "creationDate": "D:20261221103952+08'00'",
+      "modDate": "D:20261221103952+08'00'"
+    },
+    "encrypted": false
+  },
+  "pages_sample": [
+    {
+      "page": 1,
+      "width": 595.28,
+      "height": 841.89,
+      "engine": "pymupdf",
+      "columns": 2,
+      "column_intervals": [
+        [
+          0.0,
+          294.5
+        ],
+        [
+          294.5,
+          595.3
+        ]
+      ],
+      "text_layer": true,
+      "notes": [],
+      "block_count": 107,
+      "blocks_first_6": [
+        {
+          "kind": "line",
+          "text": "Deterministic Two-Column Parsing of Scientific PDFs",
+          "page": 1,
+          "bbox": [
+            57.02362060546875,
+            78.5107421875,
+            488.7216491699219,
+            101.91974639892578
+          ],
+          "size": 17.0,
+          "bold": true,
+          "column": -1,
+          "confidence": 1.0,
+          "is_caption": false,
+          "is_equation": false,
+          "heading_level": 1,
+          "heading_type": "sized"
+        },
+        {
+          "kind": "line",
+          "text": "A. Example^{1}, B. Sample^{2}, C. Tester^{1}",
+          "page": 1,
+          "bbox": [
+            220.28692626953125,
+            103.28074645996094,
+            374.98876953125,
+            119.04124450683594
+          ],
+          "size": 9.5,
+          "bold": false,
+          "column": -2,
+          "confidence": 1.0,
+          "is_caption": false,
+          "is_equation": false
+        },
+        {
+          "kind": "line",
+          "text": "Abstract. We describe a synthetic two-column paper whose layout exercises column detection, running header removal,",
+          "page": 1,
+          "bbox": [
+            71.02362060546875,
+            122.06324768066406,
+            524.0569458007812,
+            133.81024169921875
+          ],
+          "size": 8.5,
+          "bold": true,
+          "column": -1,
+          "confidence": 1.0,
+          "is_caption": false,
+          "is_equation": false
+        },
+        {
+          "kind": "line",
+          "text": "table extraction, formula preservation and evidence anchoring. The paper contains no real scientific claim; every string is",
+          "page": 1,
+          "bbox": [
+            71.02362060546875,
+            133.06324768066406,
+            523.597900390625,
+            144.74224853515625
+          ],
+          "size": 8.5,
+          "bold": false,
+          "column": -1,
+          "confidence": 1.0,
+          "is_caption": false,
+          "is_equation": false
+        },
+        {
+          "kind": "line",
+          "text": "written for parser testing. Section 2 introduces the layout, Section 2.1 the equation, and Table 1 reports the control",
+          "page": 1,
+          "bbox": [
+            71.02362060546875,
+            144.06324768066406,
+            500.027587890625,
+            155.74224853515625
+          ],
+          "size": 8.5,
+          "bold": false,
+          "column": -1,
+          "confidence": 1.0,
+          "is_caption": false,
+          "is_equation": false
+        },
+        {
+          "kind": "line",
+          "text": "parameters.",
+          "page": 1,
+          "bbox": [
+            71.02362060546875,
+            155.06324768066406,
+            116.37112426757812,
+            166.74224853515625
+          ],
+          "size": 8.5,
+          "bold": false,
+          "column": -1,
+          "confidence": 1.0,
+          "is_caption": false,
+          "is_equation": false
+        }
+      ]
+    },
+    {
+      "page": 2,
+      "width": 595.28,
+      "height": 841.89,
+      "engine": "pymupdf",
+      "columns": 1,
+      "column_intervals": [
+        [
+          0.0,
+          595.3
+        ]
+      ],
+      "text_layer": true,
+      "notes": [],
+      "block_count": 17,
+      "blocks_first_6": [
+        {
+          "kind": "line",
+          "text": "keep the marker and the note separately addressable for",
+          "page": 2,
+          "bbox": [
+            57.02362060546875,
+            62.04785919189453,
+            273.0899963378906,
+            73.86426544189453
+          ],
+          "size": 8.6,
+          "bold": false,
+          "column": 0,
+          "confidence": 1.0,
+          "is_caption": false,
+          "is_equation": false
+        },
+        {
+          "kind": "line",
+          "text": "verification.",
+          "page": 2,
+          "bbox": [
+            57.02362060546875,
+            73.4478530883789,
+            100.51382446289062,
+            85.2642593383789
+          ],
+          "size": 8.6,
+          "bold": false,
+          "column": 0,
+          "confidence": 1.0,
+          "is_caption": false,
+          "is_equation": false
+        },
+        {
+          "kind": "line",
+          "text": "The third target is caption-language independence.",
+          "page": 2,
+          "bbox": [
+            67.02362060546875,
+            88.84789276123047,
+            261.10845947265625,
+            100.66429901123047
+          ],
+          "size": 8.6,
+          "bold": false,
+          "column": 0,
+          "confidence": 1.0,
+          "is_caption": false,
+          "is_equation": false
+        },
+        {
+          "kind": "line",
+          "text": "Scientific captions appear in English, Chinese and mixed",
+          "page": 2,
+          "bbox": [
+            57.02362060546875,
+            100.24789428710938,
+            273.07281494140625,
+            112.06430053710938
+          ],
+          "size": 8.6,
+          "bold": false,
+          "column": 0,
+          "confidence": 1.0,
+          "is_caption": false,
+          "is_equation": false
+        },
+        {
+          "kind": "line",
+          "text": "form, so the caption rule must match both Figure 1. and",
+          "page": 2,
+          "bbox": [
+            57.02362060546875,
+            111.64789581298828,
+            268.2997741699219,
+            123.46430206298828
+          ],
+          "size": 8.6,
+          "bold": false,
+          "column": 0,
+          "confidence": 1.0,
+          "is_caption": false,
+          "is_equation": false
+        },
+        {
+          "kind": "line",
+          "text": "Fig. 1: variants without hard-coding a single vocabulary.",
+          "page": 2,
+          "bbox": [
+            57.02362060546875,
+            123.04788970947266,
+            269.245849609375,
+            134.86428833007812
+          ],
+          "size": 8.6,
+          "bold": false,
+          "column": 0,
+          "confidence": 1.0,
+          "is_caption": true,
+          "is_equation": false
+        }
+      ]
+    },
+    {
+      "page": 3,
+      "width": 595.0,
+      "height": 842.0,
+      "engine": "pymupdf",
+      "columns": 1,
+      "column_intervals": [
+        [
+          0.0,
+          595.0
+        ]
+      ],
+      "text_layer": false,
+      "notes": [
+        "no_text_layer: page looks scanned or image-only"
+      ],
+      "block_count": 1,
+      "blocks_first_6": [
+        {
+          "kind": "figure",
+          "page": 3,
+          "bbox": [
+            71.4,
+            126.3,
+            523.6,
+            463.1
+          ],
+          "method": "page.get_drawings",
+          "figure_kind": "figure"
+        }
+      ]
+    }
+  ]
+}
