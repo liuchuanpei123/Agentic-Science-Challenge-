@@ -1,0 +1,63 @@
+{
+ "_note": "EXAMPLE ONLY - 示意输出：对 examples/make_sample.py 生成的合成双系列线性折线图运行 scripts/digitize.py 的真实产物节选；非任何正式测评案例的结果。",
+ "input": {
+  "image": "line_linear.png",
+  "meta": "line_linear_meta.json"
+ },
+ "status": "success",
+ "frame": {
+  "left": 90,
+  "right": 600,
+  "top": 60,
+  "bottom": 420
+ },
+ "calibration": {
+  "x": {
+   "kind": "linear",
+   "pixel": [
+    90,
+    600
+   ],
+   "value": [
+    0.0,
+    10.0
+   ]
+  },
+  "y": {
+   "kind": "linear",
+   "pixel": [
+    420,
+    60
+   ],
+   "value": [
+    0.0,
+    30.0
+   ]
+  }
+ },
+ "series": {
+  "series1": 400,
+  "series2": 400
+ },
+ "svg_info": {
+  "svg_bytes": 11447,
+  "text_elements": 10,
+  "vector_paths": 18
+ },
+ "data_csv_head": [
+  "series,x,y",
+  "series1,0.0196078,8.04167",
+  "series1,0.0392157,8.08333",
+  "series1,0.0588235,8.125"
+ ],
+ "data_csv_rows": 800,
+ "recovery_accuracy": {
+  "linear_2series": "max_abs_err 0.076 / 全量程 30 (≈0.25%)",
+  "log_y_3series": "max_abs_err 0.051 (相对<0.5%)",
+  "bar_6": "max_abs_err 0.028 / 全量程 10 (≈0.3%)"
+ },
+ "uncertainty": [
+  "points_extracted:series1=400",
+  "points_extracted:series2=400"
+ ]
+}
