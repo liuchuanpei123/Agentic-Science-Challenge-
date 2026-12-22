@@ -1,0 +1,123 @@
+{
+ "_note": "EXAMPLE ONLY - 示意输出：用题目公开样例（fig_example.py + 要求_示例A/B.json）运行 export_artwork.py 的真实 preflight.json 节选；非正式测评案例结果。",
+ "sampleA_TIFF_LZW_600dpi": {
+  "file": "Figure2.tif",
+  "checks": {
+   "format": {
+    "required": "TIFF",
+    "measured": "TIFF",
+    "pass": true
+   },
+   "width_mm": {
+    "required": 85,
+    "measured": 84.963,
+    "pass": true
+   },
+   "height_mm": {
+    "required": "<= 230",
+    "measured": 55.753,
+    "pass": true
+   },
+   "dpi": {
+    "required": 600,
+    "measured": 600.0,
+    "pass": true
+   },
+   "color_mode": {
+    "required": "RGB",
+    "measured": "RGB",
+    "pass": true
+   },
+   "file_size_mb": {
+    "required": "<= 20",
+    "measured": 0.272,
+    "pass": true
+   },
+   "compression": {
+    "required": "LZW",
+    "measured": "LZW",
+    "pass": true
+   },
+   "transparency": {
+    "required": "none",
+    "measured": "none",
+    "pass": true
+   }
+  },
+  "all_pass": true
+ },
+ "sampleB_PDF_embed_fonts": {
+  "file": "Fig2.pdf",
+  "checks": {
+   "format": {
+    "required": "PDF",
+    "measured": "PDF",
+    "pass": true
+   },
+   "width_mm": {
+    "required": 89,
+    "measured": 89.0,
+    "pass": true
+   },
+   "height_mm": {
+    "required": "<= 240",
+    "measured": 58.406,
+    "pass": true
+   },
+   "file_size_mb": {
+    "required": "<= 5",
+    "measured": 0.023,
+    "pass": true
+   },
+   "fonts": {
+    "required": "embed",
+    "measured": "TrueType",
+    "pass": true
+   },
+   "min_line_width_pt": {
+    "required": ">= 0.5",
+    "measured": 0.5,
+    "pass": true
+   },
+   "transparency": {
+    "required": "none",
+    "measured": "none",
+    "pass": true
+   }
+  },
+  "all_pass": true
+ },
+ "extra_cases_selfcheck": [
+  {
+   "case": "pdf_outline (outline fonts, min_line_width 0.3pt)",
+   "all_pass": true,
+   "checks": 7
+  },
+  {
+   "case": "eps_embed (EPS TrueType embed, line width bump)",
+   "all_pass": true,
+   "checks": 7
+  },
+  {
+   "case": "tiff_cmyk (CMYK, uncompressed, 450dpi)",
+   "all_pass": true,
+   "checks": 7
+  },
+  {
+   "case": "tiff_gray (Grayscale, LZW, 300dpi)",
+   "all_pass": true,
+   "checks": 8
+  },
+  {
+   "case": "pdf_bitmap (low-res heatmap embedded -> measured 600+ dpi)",
+   "all_pass": true,
+   "checks": 8
+  },
+  {
+   "case": "tiff_alpha (imshow alpha=0.9 flattened on white)",
+   "all_pass": true,
+   "checks": 8
+  }
+ ],
+ "determinism": "TIFF byte-identical across runs"
+}
