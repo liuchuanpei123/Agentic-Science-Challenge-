@@ -1,0 +1,14 @@
+# glossary_template.tsv — 术语表模板（Writing 02 skill 资源）
+# 格式：canonical<TAB>允许形式(逗号分隔)<TAB>禁止变体(逗号分隔)<TAB>中文译名<TAB>备注
+# 以 # 开头的行为注释。首列为规范形式；允许形式中可含缩写（用于首现检查）。
+# 同一术语多行时自动合并，并检测内部冲突（同一写法既允许又禁止会报错）。
+
+machine learning	machine learning, ML	machine-learning, Machine Learning	机器学习	全篇统一小写；ML 首次出现须写 "machine learning (ML)"
+deep neural network	deep neural network, DNN	deep-neural-network, Deep Neural Network	深度神经网络	缩写首现规则同上
+small molecule	small molecule	SM, small-molecule	小分子	不可用缩写 SM
+random forest	random forest	Random Forest, randomforest	随机森林	大小写统一为小写
+CRISPR-Cas9	CRISPR-Cas9	CRISPR/Cas9, CRISPR Cas9, crispr-cas9	CRISPR-Cas9	连字符写法统一
+reinforcement learning	reinforcement learning, RL	Reinforcement Learning	强化学习	RL 首现须给全称
+multi-objective optimization	multi-objective optimization	multiobjective optimization, multi objective optimization	多目标优化	连字符必须保留
+western blot	Western blot	western blot, Western Blot	免疫印迹	首字母大写 Western
+fold change	fold change, FC	foldchange, fold-change	倍数变化	FC 首现须给全称
