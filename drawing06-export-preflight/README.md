@@ -79,5 +79,10 @@ outline 复杂多行 Text 可能有亚像素差异；从未在外部投稿系统
 
 ## 5. 版本
 
-v1.0.0；schema `drawing06.export/v1`；Python ≥3.9 +
+v1.1.0；schema `drawing06.export/v1`；Python ≥3.9 +
 matplotlib/numpy/Pillow/pymupdf（均为预装库）。
+
+v1.1.0 变更：透明度拼合提前到文字转曲之前（转曲字形路径也保证不透明）；
+线宽加粗与拼合改为全图 findobj 遍历（覆盖 fig 级图例、annotation、
+marker 边、RGBA 位图）；TIFF 渲染结果带 Alpha 时先白底合成再转换；
+预检报告写出后退出码恒为 0，异常兜底写 failed 报告。

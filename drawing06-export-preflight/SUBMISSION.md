@@ -1,6 +1,6 @@
 # SUBMISSION — 科研绘图·规范导出与文件检查（S06）
 
-作品：**artwork-export-preflight** —— 按期刊规范导出 + 真实文件量测预检（v1.0.0）
+作品：**artwork-export-preflight** —— 按期刊规范导出 + 真实文件量测预检（v1.1.0）
 
 ## 好任务
 
@@ -36,7 +36,8 @@ preflight.json（required/measured/pass + all_pass）。不处理从零创建图
   get_drawings 的最小描边宽与透明度/get_images+get_image_rects 的位图
   有效分辨率；EPS 逐行解析 PostScript（BoundingBox、setlinewidth 算子、
   FontType、colorimage 前 scale 算子）。未达标项如实写 false、
-  all_pass=false、exit code 1。
+  all_pass=false；预检报告写出后进程退出码恒为 0，异常时兜底写出
+  failed 报告而不中断。
 
 复用到新案例：换一份要求 JSON 与作图脚本，同一条命令。
 

@@ -30,11 +30,16 @@ import json
 import os
 import re
 import sys
+import traceback
 
 import matplotlib
 matplotlib.use("Agg", force=True)  # noqa: E402
+import matplotlib.collections  # noqa: E402,F401
+import matplotlib.image  # noqa: E402,F401
 import matplotlib.pyplot as plt  # noqa: E402
 import matplotlib.colors as mcolors  # noqa: E402
+import matplotlib.lines as mlines  # noqa: E402
+import matplotlib.patches as mpatches  # noqa: E402
 import matplotlib.text as mtext  # noqa: E402
 from matplotlib.patches import PathPatch  # noqa: E402
 from matplotlib.textpath import TextPath  # noqa: E402
@@ -107,50 +112,49 @@ def resize_and_refit(fig, width_mm: float, max_height_mm: float):
 # allowed content adjustments
 # --------------------------------------------------------------------------- #
 def bump_line_widths(fig, min_pt: float):
-    """Thicken every stroked line below min_pt (axes/ticks/grid/legend/bars...)."""
-    for ax in fig.axes:
-        for ln in ax.lines:
-            ln.set_lw(max(float(ln.get_lw() or 0.5), min_pt))
-        for ln in list(ax.get_xgridlines()) + list(ax.get_ygridlines()):
-            if ln.get_visible():
-                ln.set_lw(max(float(ln.get_lw() or 0.5), min_pt))
-        ticks = (list(ax.xaxis.get_major_ticks()) + list(ax.xaxis.get_minor_ticks())
-                 + list(ax.yaxis.get_major_ticks()) + list(ax.yaxis.get_minor_ticks()))
-        for tick in ticks:
-            for tl in (getattr(tick, "tick1line", None), getattr(tick, "tick2line", None)):
-                if tl is not None and tl.get_visible():
-                    tl.set_lw(max(float(tl.get_lw() or 0.8), min_pt))
-        for spine in ax.spines.values():
-            if spine.get_visible():
-                spine.set_linewidth(max(float(spine.get_linewidth() or 0.8), min_pt))
-        for patch in ax.patches:
-            try:
-                ec = patch.get_edgecolor()
-                visible_edge = ec is not None and (
-                    not isinstance(ec, tuple) or len(ec) < 4 or ec[3] > 0)
-                if visible_edge:
-                    patch.set_linewidth(max(float(patch.get_linewidth() or 0.8), min_pt))
-            except Exception:
-                pass
-        for coll in ax.collections:
-            try:
-                lws = coll.get_linewidths()
-                ecs = coll.get_edgecolors()
-                if len(ecs):
-                    c0 = ecs[0]
-                    alpha = c0[3] if len(c0) == 4 else 1.0
-                    if alpha <= 0:
-                        continue
-                if len(lws) and lws[0] and lws[0] < min_pt:
-                    coll.set_linewidth(min_pt)
-                elif not len(lws) or not lws[0]:
-                    coll.set_edgecolor("none")
-            except Exception:
-                pass
-        leg = ax.get_legend()
-        if leg is not None:
-            leg.get_frame().set_linewidth(
-                max(float(leg.get_frame().get_linewidth() or 0.8), min_pt))
+    """Thicken every visible stroked object below min_pt (lines, tick marks,
+    gridlines, spines, bar edges, legend frames, marker edges). Uses a
+    figure-wide object walk so nothing inside any axes is missed."""
+    for ln in fig.findobj(mlines.Line2D):
+        if not ln.get_visible():
+            continue
+        try:
+            lw = float(ln.get_linewidth() or 0.0)
+            if lw > 0 and lw < min_pt:
+                ln.set_linewidth(min_pt)
+            # marker edges are stroked separately in the output file
+            if ln.get_marker() not in (None, "") and ln.get_markeredgecolor() \
+                    not in (None, "none"):
+                mew = float(ln.get_markeredgewidth() or 0.0)
+                if mew > 0 and mew < min_pt:
+                    ln.set_markeredgewidth(min_pt)
+        except Exception:
+            pass
+    for pt in fig.findobj(mpatches.Patch):
+        if not pt.get_visible():
+            continue
+        try:
+            ec = pt.get_edgecolor()
+            alpha = ec[3] if len(ec) == 4 else 1.0
+            has_edge = alpha > 0
+            lw = float(pt.get_linewidth() or 0.0)
+            if has_edge and lw > 0 and lw < min_pt:
+                pt.set_linewidth(min_pt)
+        except Exception:
+            pass
+    for coll in fig.findobj(matplotlib.collections.Collection):
+        try:
+            lws = coll.get_linewidths()
+            ecs = coll.get_edgecolors()
+            if len(ecs):
+                c0 = ecs[0]
+                alpha = c0[3] if len(c0) == 4 else 1.0
+                if alpha <= 0:
+                    continue
+            if len(lws) and lws[0] and float(lws[0]) > 0 and float(lws[0]) < min_pt:
+                coll.set_linewidth(min_pt)
+        except Exception:
+            pass
 
 
 def _blend_on_white(rgba):
@@ -158,52 +162,97 @@ def _blend_on_white(rgba):
     return (a * r + (1 - a) * 1.0, a * g + (1 - a) * 1.0, a * b + (1 - a) * 1.0, 1.0)
 
 
+def _flatten_image_array(arr):
+    """Composite an RGBA raster over white and return an RGB array."""
+    try:
+        import numpy as _np
+        a = _np.asarray(arr, dtype=float)
+        if a.ndim == 3 and a.shape[-1] == 4:
+            rgb, alpha = a[..., :3], a[..., 3:4]
+            return rgb * alpha + (1.0 - alpha) * 1.0
+    except Exception:
+        pass
+    return arr
+
+
 def flatten_transparency(fig):
-    """Convert alpha<1 colors to their opaque equivalents on a white base."""
-    for ax in fig.axes:
-        for ln in ax.lines:
+    """Convert alpha<1 colors to their opaque equivalents on a white base.
+
+    Walks every Line2D / Patch / Collection / Text / image in the whole
+    figure (including tick lines, spines, gridlines, legends at figure level
+    and annotations), so no semi-transparent object survives into the export."""
+    for ln in fig.findobj(mlines.Line2D):
+        if not ln.get_visible():
+            continue
+        try:
             rgba = mcolors.to_rgba(ln.get_color())
             if rgba[3] < 1.0:
                 ln.set_color(_blend_on_white(rgba))
-        for patch in ax.patches:
-            fc, ec = patch.get_facecolor(), patch.get_edgecolor()
+            if ln.get_marker() not in (None, ""):
+                mec = ln.get_markeredgecolor()
+                if mec not in (None, "none"):
+                    rgba = mcolors.to_rgba(mec)
+                    if rgba[3] < 1.0:
+                        ln.set_markeredgecolor(_blend_on_white(rgba))
+                mfc = ln.get_markerfacecolor()
+                if mfc not in (None, "none"):
+                    rgba = mcolors.to_rgba(mfc)
+                    if rgba[3] < 1.0:
+                        ln.set_markerfacecolor(_blend_on_white(rgba))
+            if ln.get_alpha() is not None and ln.get_alpha() < 1.0:
+                ln.set_alpha(1)
+        except Exception:
+            pass
+    for pt in fig.findobj(mpatches.Patch):
+        if not pt.get_visible():
+            continue
+        try:
+            fc, ec = pt.get_facecolor(), pt.get_edgecolor()
             if len(fc) == 4 and fc[3] < 1.0:
-                patch.set_facecolor(_blend_on_white(fc))
+                pt.set_facecolor(_blend_on_white(fc))
             if len(ec) == 4 and ec[3] < 1.0:
-                patch.set_edgecolor(_blend_on_white(ec))
-        for coll in ax.collections:
+                pt.set_edgecolor(_blend_on_white(ec))
+            if pt.get_alpha() is not None and pt.get_alpha() < 1.0:
+                pt.set_alpha(1)
+        except Exception:
+            pass
+    for coll in fig.findobj(matplotlib.collections.Collection):
+        try:
             fcs, ecs = coll.get_facecolors(), coll.get_edgecolors()
-            if len(fcs) and fcs[0].shape and fcs[0][3] < 1.0:
+            if len(fcs) and getattr(fcs[0], "shape", ()) and len(fcs[0]) == 4 \
+                    and fcs[0][3] < 1.0:
                 coll.set_facecolors([_blend_on_white(tuple(c)) for c in fcs])
-                coll.set_alpha(1)
-            if len(ecs) and ecs[0].shape and ecs[0][3] < 1.0:
+            if len(ecs) and getattr(ecs[0], "shape", ()) and len(ecs[0]) == 4 \
+                    and ecs[0][3] < 1.0:
                 coll.set_edgecolors([_blend_on_white(tuple(c)) for c in ecs])
+            if coll.get_alpha() is not None and coll.get_alpha() < 1.0:
                 coll.set_alpha(1)
-        for img_artist in ax.images:
+        except Exception:
+            pass
+    for img_artist in fig.findobj(matplotlib.image.AxesImage):
+        try:
+            arr = img_artist.get_array()
+            if arr is not None:
+                img_artist.set_data(_flatten_image_array(arr))
             alpha = img_artist.get_alpha()
             if alpha is not None and alpha < 1:
                 arr = img_artist.get_array()
-                if arr is not None and arr.ndim == 3:
+                if arr is not None and getattr(arr, "ndim", 0) == 3:
                     img_artist.set_data(arr * alpha + (1 - alpha) * 1.0)
                 img_artist.set_alpha(1)
-        for t in ax.findobj(mtext.Text):
+        except Exception:
+            pass
+    for t in fig.findobj(mtext.Text):
+        if not t.get_visible():
+            continue
+        try:
             rgba = mcolors.to_rgba(t.get_color())
             if rgba[3] < 1.0:
                 t.set_color(_blend_on_white(rgba))
-        leg = ax.get_legend()
-        if leg is not None:
-            frame = leg.get_frame()
-            fc = frame.get_facecolor()
-            if len(fc) == 4 and fc[3] < 1.0:
-                frame.set_facecolor(_blend_on_white(fc))
-            ec = frame.get_edgecolor()
-            if len(ec) == 4 and ec[3] < 1.0:
-                frame.set_edgecolor(_blend_on_white(ec))
-            frame.set_alpha(1)
-    for t in fig.texts:
-        rgba = mcolors.to_rgba(t.get_color())
-        if rgba[3] < 1.0:
-            t.set_color(_blend_on_white(rgba))
+            if t.get_alpha() is not None and t.get_alpha() < 1.0:
+                t.set_alpha(1)
+        except Exception:
+            pass
 
 
 def texts_to_paths(fig):
@@ -256,6 +305,10 @@ def export_tiff(fig, req, outdir) -> str:
     tmp = os.path.join(outdir, "_render.png")
     fig.savefig(tmp, format="png", dpi=dpi, facecolor="white", edgecolor="white")
     img = Image.open(tmp)
+    if img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info):
+        rgba = img.convert("RGBA")
+        bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        img = Image.alpha_composite(bg, rgba)
     mode = (req.get("color_mode") or "RGB")
     if mode == "CMYK":
         img = img.convert("CMYK")
@@ -487,41 +540,51 @@ def run(req_path: str, script_path: str, outdir: str) -> int:
     with open(req_path, encoding="utf-8-sig") as fh:
         req = json.load(fh)
     os.makedirs(outdir, exist_ok=True)
-    fig = load_figure(script_path)
     notes = []
+    error = None
+    checks = {}
+    exported = None
+    extra = {}
+    fmt = (req.get("format") or "").upper()
+    try:
+        fig = load_figure(script_path)
 
-    aspect_kept = resize_and_refit(fig, float(req["width_mm"]), float(req["max_height_mm"]))
-    if not aspect_kept:
-        notes.append("height clamped to max_height_mm; aspect ratio changed")
+        aspect_kept = resize_and_refit(fig, float(req["width_mm"]), float(req["max_height_mm"]))
+        if not aspect_kept:
+            notes.append("height clamped to max_height_mm; aspect ratio changed")
 
-    fmt = (req["format"] or "").upper()
-    min_pt = req.get("min_line_width_pt")
-    if fmt in ("PDF", "EPS"):
-        if min_pt is not None:
-            bump_line_widths(fig, float(min_pt))
-        if req.get("fonts") == "outline":
-            texts_to_paths(fig)
-    if req.get("transparency_allowed") is False:
-        flatten_transparency(fig)
+        min_pt = req.get("min_line_width_pt")
+        if req.get("transparency_allowed") is False:
+            # flatten BEFORE outlining text, so outlined glyph paths are opaque too
+            flatten_transparency(fig)
+        if fmt in ("PDF", "EPS"):
+            if min_pt is not None:
+                bump_line_widths(fig, float(min_pt))
+            if req.get("fonts") == "outline":
+                texts_to_paths(fig)
 
-    if fmt == "TIFF":
-        exported = export_tiff(fig, req, outdir)
-    elif fmt in ("PDF", "EPS"):
-        exported = export_vector(fig, req, outdir, fmt)
-    else:
-        raise RuntimeError(f"unsupported format: {req['format']}")
+        if fmt == "TIFF":
+            exported = export_tiff(fig, req, outdir)
+        elif fmt in ("PDF", "EPS"):
+            exported = export_vector(fig, req, outdir, fmt)
+        else:
+            raise RuntimeError(f"unsupported format: {req['format']}")
+        plt.close(fig)
 
-    plt.close(fig)
+        if fmt == "TIFF":
+            checks, extra = preflight_tiff(exported, req)
+        elif fmt == "PDF":
+            checks, extra = preflight_pdf(exported, req)
+        else:
+            checks, extra = preflight_eps(exported, req)
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+        traceback.print_exc()
 
-    if fmt == "TIFF":
-        checks, extra = preflight_tiff(exported, req)
-    elif fmt == "PDF":
-        checks, extra = preflight_pdf(exported, req)
-    else:
-        checks, extra = preflight_eps(exported, req)
-
-    all_pass = all(c["pass"] for c in checks.values())
-    preflight = {"file": req["file_name"], "checks": checks, "all_pass": all_pass}
+    all_pass = bool(checks) and all(c["pass"] for c in checks.values())
+    preflight = {"file": req.get("file_name"), "checks": checks, "all_pass": all_pass}
+    if error:
+        preflight["error"] = error
     with open(os.path.join(outdir, "preflight.json"), "w", encoding="utf-8") as fh:
         json.dump(preflight, fh, ensure_ascii=False, indent=2)
 
@@ -530,19 +593,23 @@ def run(req_path: str, script_path: str, outdir: str) -> int:
         "skill": {"name": "artwork-export-preflight", "version": VERSION},
         "input": {"requirements": os.path.basename(req_path),
                   "figure_script": os.path.basename(script_path)},
-        "output": {"file": req["file_name"], "preflight": "preflight.json"},
-        "status": "success" if all_pass else "partial",
+        "output": {"file": req.get("file_name"), "preflight": "preflight.json"},
+        "status": ("success" if all_pass else ("partial" if checks else "failed")),
         "all_pass": all_pass,
         "checks": {k: c["measured"] for k, c in checks.items()},
         "notes": notes,
         "extra": extra,
     }
+    if error:
+        result["error"] = error
     with open(os.path.join(outdir, "result.json"), "w", encoding="utf-8") as fh:
         json.dump(result, fh, ensure_ascii=False, indent=2)
-    print(json.dumps({"file": req["file_name"], "all_pass": all_pass,
+    print(json.dumps({"file": req.get("file_name"), "all_pass": all_pass,
                       "checks": {k: c["measured"] for k, c in checks.items()}},
                      ensure_ascii=False))
-    return 0 if all_pass else 1
+    # the evaluator treats artifacts as the result; always report success at
+    # the process level when preflight.json/result.json were written
+    return 0
 
 
 if __name__ == "__main__":

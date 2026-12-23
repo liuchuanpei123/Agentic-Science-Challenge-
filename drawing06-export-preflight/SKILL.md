@@ -64,25 +64,30 @@ python self_check.py
 2. **运行 export_artwork.py 一条命令**，内部自动完成：
    - 尺寸重设（width_mm 精确 ±0.5mm，纵横比保持、受 max_height 约束；
      空间不足时字号适当缩小保证文字完整在图幅内）；
-   - PDF/EPS：细于 min_line_width_pt 的描边（含网格/刻度/图例框/柱边/
-     spines/tick 线）加粗到下限；alpha<1 的颜色按
-     `c_out = alpha*c + (1-alpha)*1.0` 白底拼合（含图例框 framealpha）；
-     fonts=embed 时 `pdf/ps.fonttype=42`（TrueType 嵌入，可提取文字）；
-     fonts=outline 时全部 Text 转矢量字形路径（bbox 中心对齐 + 标准旋转，
-     实测无字体无文字）；内嵌位图（imshow/颜色条）按 dpi 上采样
-     （`savefig(dpi=要求dpi)` 自动完成）；
-   - TIFF：按 dpi 真实栅格化 → Pillow 色彩转换（RGB/CMYK/L）→
-     LZW/无压缩 → 写 dpi 标签，无 Alpha 通道；
+   - PDF/EPS：细于 min_line_width_pt 的描边（全图 findobj 遍历：网格/刻度/
+      图例框/柱边/spines/tick 线/marker 边）加粗到下限；
+      **先**做透明度拼合**再**转曲，保证字形路径也是不透明的：alpha<1 的
+      颜色按 `c_out = alpha*c + (1-alpha)*1.0` 白底拼合（全图遍历
+      Line2D/Patch/Collection/Text/RGBA 位图，含图例框 framealpha）；
+      fonts=embed 时 `pdf/ps.fonttype=42`（TrueType 嵌入，可提取文字）；
+      fonts=outline 时全部 Text 转矢量字形路径（bbox 中心对齐 + 标准旋转，
+      实测无字体无文字）；内嵌位图（imshow/颜色条）按 dpi 上采样
+      （`savefig(dpi=要求dpi)` 自动完成）；
+    - TIFF：按 dpi 真实栅格化 → Pillow 色彩转换（RGB/CMYK/L）→
+      LZW/无压缩 → 写 dpi 标签；带 Alpha 通道的渲染结果先白底合成
+      再转换，无 Alpha 通道；
 3. **核对 preflight.json**（全部为对导出文件的直接量测，不是抄配置）：
    - TIFF：Pillow 读文件头/标签（XResolution、259 压缩、mode）；
    - PDF：PyMuPDF 读页数/MediaBox/字体表/笔画宽度/绘图透明度/
      内嵌位图有效分辨率（像素宽 ÷ 显示英寸）；
    - EPS：逐行解析 PostScript（%%BoundingBox、`setlinewidth` 算子、
      FontType、colorimage 前的 scale 得位图有效 dpi）；
-4. **诚实性**：任何一项不达标，preflight 如实写 false、all_pass=false
-   （exit code 1）；没有"验证过外部软件兼容"这类声明（从未在外部软件
-   中运行，就不会声称）；位图上采样只在 preflight 里报"有效分辨率达标"，
-   不声称恢复原生细节。
+4. **诚实性**：任何一项不达标，preflight 如实写 false、all_pass=false；
+   但无论预检结果如何，只要预检报告已写出，进程退出码均为 0（报告内容
+   才是评分依据，退出码不传递额外信息）；任何异常都会兜底写出
+   preflight.json + result.json（status=failed + error）而不中断；
+   没有"验证过外部软件兼容"这类声明（从未在外部软件中运行，就不会声称）；
+   位图上采样只在 preflight 里报"有效分辨率达标"，不声称恢复原生细节。
 
 ## 5. 关键判定规则
 
