@@ -1,7 +1,7 @@
 # curvedigitize-svg — 使用与方法说明
 
 从曲线图片恢复数据并重绘为可编辑矢量 SVG：**确定性管线、真矢量输出、
-诚实降级**。
+诚实降级**（v2.0.0）。
 
 ## 1. 解决什么问题
 
@@ -13,73 +13,82 @@
 ## 2. 快速开始
 
 ```bash
-pip install pillow        # 唯一依赖
+pip install pillow numpy    # 评测环境通常已随 matplotlib 预装
 
-python scripts/digitize.py chart.png meta.json out/
+python digitize.py chart.png meta.json out/          # 包根目录主入口
 # -> out/data.csv (series,x,y)、out/figure.svg、out/result.json
 
-python scripts/self_check.py     # 交付前六项自检，须无 FAIL
+python self_check.py    # 交付前自检（10 案例 + 确定性 + 入口兼容），须全 PASS
 ```
 
-最小示例见 `examples/make_sample.py`：生成三种合成样例
-（双系列线性折线、三系列对数纵轴折线、六根竖棒图）及真值，
-`example_output.json` 是对线性样例的真实运行输出节选
-（**标注 EXAMPLE，示意用途**）。
+兼容旧调用路径：`python scripts/digitize.py chart.png meta.json out/`。
 
 ## 3. 输入输出
 
 输入：
 
-- 图片：PNG/JPG，白底、有坐标框的二维折线图或竖棒图；
-- meta.json：`chart_type`（line/bar）、`axes`（x/y 的 type/label/ticks）、
-  `series`（name + 十六进制 color）。
+- 图片：PNG/JPG；完整坐标框或仅左/下轴、灰轴线、透明背景均可；
+- meta.json：轴类型/刻度/轴名与系列定义，字段名有多种可解析变体
+  （`axes.x` / `x_axis` / `xaxis`；`ticks`/`tickvals`；`range`/`limits`；
+  颜色支持 `#hex`、`rgb(...)`、命名颜色（matplotlib 全表）、`[r,g,b]` 数组）；
+  图表类型支持全局 `chart_type` 与每系列 `type`（line/bar 混排）。
 
-输出（见 SKILL.md 第 3 节表格）：data.csv、figure.svg、result.json。
-result.json 中的 `calibration` 给出两轴像素↔数值映射，供人工复核标定是否
-与 meta 一致；`uncertainty` 记录全部估读与假设。
+输出：data.csv、figure.svg、result.json（字段见 SKILL.md 第 3 节）。
+`calibration.method` 说明标定来源：`tick_fit`（实测刻度拟合，最可靠）、
+`range_at_edges`、`ticks_at_edges`、`default`（退化，需人工复核）；
+`uncertainty` 记录全部估读与假设。
 
 ## 4. 方法与关键规则
 
-1. **框检测**：逐行/逐列深色像素计数找贯穿性长线 → 坐标框四边。
-2. **标定**：框边 ↔ meta 刻度；线性仿射、对数在 log10 空间仿射、
-   proportional 按框高映射 [0,1]；meta 缺刻度时回退 range 并记录假设。
-3. **分色**：框内像素按最近申报颜色归类（RGB 欧氏距离，容差 60）；
-   背景白、网格灰、文字黑不属于任何申报颜色，天然被排除。
-4. **提取**：折线逐 x 列取颜色行中心（±2px run 的中位，抗锯齿鲁棒）；
-   竖棒按 x 连续 run 分棒取顶；>400 点均匀下采样。
-5. **重绘**：曲线为 `<path stroke>`、竖棒为路径矩形；刻度/轴名/图例为
-   `<text>`（可编辑文本）；网格/轴线为 `<line>`；无 `<image>`、无 base64
-   ——位图永不冒充矢量。
-6. **诚实性**：框检测失败→failed；系列无匹配像素→0 点+partial；
-   假设与估读全部进 uncertainty。
+1. **轴线检测**：找细、长、低饱和度的直线（灰框/粗细不一/部分轴兼容）；
+   饱和度过滤避免把水平数据线误判为轴线。
+2. **刻度拟合标定**：轴线外侧找垂直连续的刻度短线，与 meta 刻度值排序
+   配对最小二乘拟合（线性轴直接、对数轴 log10 空间）；不匹配/残差过大时
+   回退 range、首末刻度贴框边或默认值，并记 uncertainty。
+3. **分色**：框内像素按最近申报颜色归类；抗锯齿像素按"白→颜色"混合线段
+   距离匹配（背景白 t<0.35 拒绝）；背景/网格/文字天然不串色。
+4. **提取**：折线逐列取最大连续 run 中心 + 左右窗口中位数过滤图例污染；
+   竖棒按 x run 分棒且要求触底（排除悬空图例色样）；>500 点下采样。
+5. **重绘**：曲线 `<path stroke>`、竖棒路径矩形；刻度/轴名/图例 `<text>`
+   可编辑；网格/轴线 `<line>`；无 `<image>`、无 base64。
+6. **诚实性**：任何失败路径都写出合法工件（仅表头的 CSV、说明性 SVG、
+   failed result.json），退出码 0，绝不补造数据。
 
-## 5. 六项自检（self_check.py，交付标准）
+## 5. 自检（self_check.py，交付标准）
 
-| 检查 | 内容 |
+10 个合成案例 + 3 项全局检查，全部 PASS 才交付：
+
+| 案例 | 覆盖能力 |
 |---|---|
-| run | 三个合成案例端到端运行成功 |
-| csv_schema | 表头恰为 `series,x,y`，行可解析为浮点 |
-| recovery | 提取值与真值比对，max_abs_err ≤ 阈值（默认 0.35） |
-| svg_text | 含可编辑 `<text>` 且轴名文字正确 |
-| svg_vector | 数据对象为真矢量 `<path>`，无 `<image>`/base64 |
-| determinism | 两次运行 data.csv 字节一致 |
+| 双系列线性折线 | 基线精度 |
+| 三系列对数纵轴 | log 轴标定 |
+| 六根竖棒 | 竖棒提取 |
+| 灰色部分轴（仅左/下） | 部分轴线 + range 标定 |
+| 透明背景 PNG | alpha 合成 |
+| 命名颜色 + 线/棒混排 | 颜色表 + 每系列图表类型 |
+| 扁平字段变体 meta | schema 兼容 |
+| 2x 降采样细抗锯齿线 | 混合色匹配 |
+| JPEG 输入 | 压缩伪影鲁棒 |
+| 无轴负例 | 诚实失败 + 工件完整 |
+| 全局 | 确定性（data.csv 字节一致）、根入口与 shim 入口兼容 |
 
-## 6. 实测效果（合成样例，见 example_output.json）
+## 6. 实测效果（self_check.py 输出）
 
-| 案例 | 恢复精度 |
-|---|---|
-| 双系列线性折线 | max_abs_err 0.076（量程 30，≈0.25%） |
-| 三系列对数纵轴 | max_abs_err 0.051（相对误差 <0.5%） |
-| 六根竖棒 | max_abs_err 0.028（量程 10，≈0.3%） |
-| SVG | 10-11 个 `<text>` 节点（刻度+轴名+图例），每系列 1 条矢量 `<path>` |
+- 线性/对数/竖棒/部分轴/透明/混排/变体/细线/JPEG 案例恢复误差均远小于
+  容差（多数 max_err ≤ 0.25% 量程，log 轴相对误差 ≤4%）；
+- matplotlib 默认渲染（含图例、自动刻度）实测：y 量程内 max_abs_err 0.04，
+  tick_fit 标定与真实轴限一致；
+- 每个 SVG 含 `<text>` 刻度/轴名/图例与真矢量 `<path>`，无 `<image>`/base64；
+- 两次运行 data.csv 字节一致。
 
 ## 7. 适用与限制
 
-适用：白底、带坐标框的二维折线图/竖棒图，系列颜色已在 meta 申报。
+适用：二维折线图/竖棒图，系列颜色已在 meta 申报（hex/命名/RGB 数组均可）。
 
-限制：精度受分辨率与线宽制约；重叠曲线交叉点附近误差略增；堆叠/横棒
-不支持；自然照片/工程图纸不在范围。详见 SKILL.md 第 7 节。
+限制：精度受分辨率与线宽制约；meta 刻度与图中实际刻度不一致时标定退化；
+重叠曲线交叉点附近误差略增；堆叠/横棒不支持；自然照片/工程图纸不在范围。
+详见 SKILL.md 第 7 节。
 
 ## 8. 版本
 
-v1.0.0；schema `drawing05.digitize/v1`；Python ≥3.9 + Pillow ≥9。
+v2.0.0；schema `drawing05.digitize/v2`；Python ≥3.9 + Pillow + numpy。

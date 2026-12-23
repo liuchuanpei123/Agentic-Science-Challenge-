@@ -1,12 +1,18 @@
-"""Build a synthetic test plot (PNG + meta.json) for curvedigitize validation.
+"""Build synthetic test plots (PNG/JPG + meta.json) for curvedigitize validation.
 
-Generates the exact kinds of charts the skill targets:
-  1. two-series line chart, linear axes
-  2. three-series line chart, log y axis
-  3. bar chart, linear axes
-Plus a "recovery check" that compares extracted points against ground truth.
+Covers the input variations the skill claims to handle:
+  1. line chart, full box frame, hex colors, linear axes
+  2. line chart, log y axis, 3 series
+  3. bar chart
+  4. matplotlib-style partial spines (left+bottom only, gray), range-based meta
+  5. transparent-background PNG (alpha channel)
+  6. named colors + per-series chart types (one line + one bar)
+  7. flat meta layout variant (x_axis / rgb arrays / label keys)
+  8. thin anti-aliased lines (downscaled 2x)
+  9. JPEG input (compression artifacts)
 
 Usage: python make_sample.py --out examples_out
+Writes ground_truth.json next to the cases.
 """
 
 from __future__ import annotations
@@ -18,131 +24,300 @@ import os
 
 from PIL import Image, ImageDraw
 
+BLUE = (31, 119, 180)
+RED = (214, 39, 40)
+GREEN = (44, 160, 44)
+GRAY = (128, 128, 128)
 
-def draw_line_chart(path_png: str, path_meta: str, log_y: bool = False,
-                    n_series: int = 2) -> dict:
-    W, H = 640, 480
-    LEFT, RIGHT, TOP, BOTTOM = 90, 600, 60, 420
-    img = Image.new("RGB", (W, H), "white")
-    d = ImageDraw.Draw(img)
-    d.rectangle([LEFT, TOP, RIGHT, BOTTOM], outline="black", width=2)
 
-    colors = [("#1f77b4", (31, 119, 180)), ("#d62728", (214, 39, 40)),
-              ("#2ca02c", (44, 160, 44))][:n_series]
-    xs = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-    truths = {}
-    for si, (hexc, rgb) in enumerate(colors):
-        if log_y:
-            ys = [10 ** (-1 + 0.35 * si + 0.12 * x + 0.02 * si * math.sin(x)) for x in xs]
-        else:
-            ys = [8 + 3 * si + 2.2 * math.sin(1.1 * x + si) for x in xs]
-        truths[hexc] = list(zip(xs, ys))
-        pts = []
-        for x in xs:
-            y = ys[xs.index(x)]
-            f = x / 10.0
-            px = LEFT + f * (RIGHT - LEFT)
-            if log_y:
-                f = (math.log10(y) - math.log10(0.1)) / (math.log10(100) - math.log10(0.1))
-            else:
-                f = (y - 0) / (30.0 - 0)
-            py = BOTTOM - f * (BOTTOM - TOP)
-            pts.append((px, py))
-        d.line(pts, fill=rgb, width=3)
-    # ticks
-    for x in range(0, 11, 2):
-        px = LEFT + x / 10 * (RIGHT - LEFT)
-        d.line([px, BOTTOM, px, BOTTOM + 5], fill="black", width=1)
-    if log_y:
-        yticks = [0.1, 1, 10, 100]
-        for v in yticks:
-            f = (math.log10(v) + 1) / 3
-            py = BOTTOM - f * (BOTTOM - TOP)
-            d.line([LEFT - 5, py, LEFT, py], fill="black", width=1)
-        ticks = yticks
+def _frame(d, left, right, top, bottom, color="black", box=True, width=2):
+    if box:
+        d.rectangle([left, top, right, bottom], outline=color, width=width)
     else:
-        for v in range(0, 31, 10):
-            py = BOTTOM - v / 30 * (BOTTOM - TOP)
-            d.line([LEFT - 5, py, LEFT, py], fill="black", width=1)
-        ticks = [0, 10, 20, 30]
-    img.save(path_png)
-    meta = {
-        "chart_type": "line",
-        "axes": {"x": {"type": "linear", "label": "Time (min)", "ticks": xs[:1] + [10]},
-                 "y": {"type": "log" if log_y else "linear", "label": "Signal",
-                       "ticks": ticks}},
-        "series": [{"name": f"series{idx+1}", "color": hexc}
-                   for idx, (hexc, _rgb) in enumerate(colors)],
+        d.line([left, top, left, bottom], fill=color, width=width)
+        d.line([left, bottom, right, bottom], fill=color, width=width)
+
+
+def _line_series(d, xs, ys, rgb, cal, width=3):
+    pts = [(cal["x"](x), cal["y"](y)) for x, y in zip(xs, ys)]
+    d.line(pts, fill=rgb, width=width)
+
+
+def _ticks(d, left, bottom, right, top, xvals, yvals, cal, color="black"):
+    for v in xvals:
+        px = cal["x"](v)
+        d.line([px, bottom, px, bottom + 5], fill=color, width=1)
+    for v in yvals:
+        py = cal["y"](v)
+        d.line([left - 5, py, left, py], fill=color, width=1)
+
+
+def make_cal(left, right, top, bottom, x0, x1, y0, y1, log_y=False):
+    return {
+        "x": lambda v: left + (v - x0) / (x1 - x0) * (right - left),
+        "y": lambda v: bottom - ((math.log10(v) - math.log10(y0)) /
+                                 (math.log10(y1) - math.log10(y0)) if log_y
+                                 else (v - y0) / (y1 - y0)) * (bottom - top),
     }
-    with open(path_meta, "w", encoding="utf-8") as fh:
-        json.dump(meta, fh, indent=1)
-    return {"png": path_png, "meta": path_meta, "truth": {c: truths[c] for c, _ in colors}}
 
 
-def draw_bar_chart(path_png: str, path_meta: str) -> dict:
+# --------------------------------------------------------------------------- #
+def case_line_linear(o):
     W, H = 640, 480
-    LEFT, RIGHT, TOP, BOTTOM = 90, 600, 60, 420
+    L, R, T, B = 90, 600, 60, 420
     img = Image.new("RGB", (W, H), "white")
     d = ImageDraw.Draw(img)
-    d.rectangle([LEFT, TOP, RIGHT, BOTTOM], outline="black", width=2)
+    _frame(d, L, R, T, B)
+    cal = make_cal(L, R, T, B, 0, 10, 0, 30)
+    xs = list(range(11))
+    truth = {}
+    for name, rgb, off in (("series1", BLUE, 0.0), ("series2", RED, 3.0)):
+        ys = [8 + off + 2.2 * math.sin(1.1 * x) for x in xs]
+        truth[name] = list(zip(xs, ys))
+        _line_series(d, xs, ys, rgb, cal)
+    _ticks(d, L, B, R, T, [0, 2, 4, 6, 8, 10], [0, 10, 20, 30], cal)
+    img.save(f"{o}/line_linear.png")
+    meta = {"chart_type": "line",
+            "axes": {"x": {"type": "linear", "label": "Time (min)", "ticks": [0, 10]},
+                     "y": {"type": "linear", "label": "Signal", "ticks": [0, 10, 20, 30]}},
+            "series": [{"name": "series1", "color": "#1f77b4"},
+                       {"name": "series2", "color": "#d62728"}]}
+    json.dump(meta, open(f"{o}/line_linear_meta.json", "w", encoding="utf-8"), indent=1)
+    return {"image": f"{o}/line_linear.png", "meta": f"{o}/line_linear_meta.json",
+            "truth": truth, "tol": ("lin", 0.4)}
+
+
+def case_line_log(o):
+    W, H = 640, 480
+    L, R, T, B = 90, 600, 60, 420
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    _frame(d, L, R, T, B)
+    cal = make_cal(L, R, T, B, 0, 10, 0.1, 100, log_y=True)
+    xs = list(range(11))
+    truth = {}
+    for i, (name, rgb) in enumerate((("alpha", BLUE), ("beta", RED), ("gamma", GREEN))):
+        ys = [10 ** (-1 + 0.35 * i + 0.12 * x + 0.02 * i * math.sin(x)) for x in xs]
+        truth[name] = list(zip(xs, ys))
+        _line_series(d, xs, ys, rgb, cal)
+    _ticks(d, L, B, R, T, [0, 5, 10], [0.1, 1, 10, 100], cal)
+    img.save(f"{o}/line_log.png")
+    meta = {"chart_type": "line",
+            "axes": {"x": {"type": "linear", "label": "Time (min)", "ticks": [0, 5, 10]},
+                     "y": {"type": "log", "label": "Signal", "ticks": [0.1, 1, 10, 100]}},
+            "series": [{"name": "alpha", "color": "#1f77b4"},
+                       {"name": "beta", "color": "#d62728"},
+                       {"name": "gamma", "color": "#2ca02c"}]}
+    json.dump(meta, open(f"{o}/line_log_meta.json", "w", encoding="utf-8"), indent=1)
+    return {"image": f"{o}/line_log.png", "meta": f"{o}/line_log_meta.json",
+            "truth": truth, "tol": ("rel", 8.0)}
+
+
+def case_bars(o):
+    W, H = 640, 480
+    L, R, T, B = 90, 600, 60, 420
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    _frame(d, L, R, T, B)
+    cal = make_cal(L, R, T, B, 0, 7.5, 0, 10)
     cats = [1, 2, 3, 4, 5, 6]
     vals = [4.0, 7.5, 6.0, 9.5, 5.5, 8.0]
-    color = "#1f77b4"
-    truth = []
     for c, v in zip(cats, vals):
-        xc = LEFT + c / 7.5 * (RIGHT - LEFT)
-        bw = 24
-        ytop = BOTTOM - v / 10 * (BOTTOM - TOP)
-        d.rectangle([xc - bw / 2, ytop, xc + bw / 2, BOTTOM], fill=(31, 119, 180))
-        truth.append((c, v))
-    for c in range(0, 8, 1):
-        px = LEFT + c / 7.5 * (RIGHT - LEFT)
-        d.line([px, BOTTOM, px, BOTTOM + 5], fill="black", width=1)
-    for v in range(0, 11, 5):
-        py = BOTTOM - v / 10 * (BOTTOM - TOP)
-        d.line([LEFT - 5, py, LEFT, py], fill="black", width=1)
-    img.save(path_png)
-    meta = {
-        "chart_type": "bar",
-        "axes": {"x": {"type": "linear", "label": "Sample", "ticks": [0, 7.5]},
-                 "y": {"type": "linear", "label": "Yield (%)", "ticks": [0, 5, 10]}},
-        "series": [{"name": "yield", "color": color}],
-    }
-    with open(path_meta, "w", encoding="utf-8") as fh:
-        json.dump(meta, fh, indent=1)
-    return {"png": path_png, "meta": path_meta, "truth": {"#1f77b4": truth}}
+        xc = cal["x"](c)
+        ytop = cal["y"](v)
+        d.rectangle([xc - 12, ytop, xc + 12, B], fill=BLUE)
+    _ticks(d, L, B, R, T, [0, 2, 4, 6], [0, 5, 10], cal)
+    img.save(f"{o}/bar.png")
+    meta = {"chart_type": "bar",
+            "axes": {"x": {"type": "linear", "label": "Sample", "ticks": [0, 7.5]},
+                     "y": {"type": "linear", "label": "Yield (%)", "ticks": [0, 5, 10]}},
+            "series": [{"name": "yield", "color": "#1f77b4"}]}
+    json.dump(meta, open(f"{o}/bar_meta.json", "w", encoding="utf-8"), indent=1)
+    return {"image": f"{o}/bar.png", "meta": f"{o}/bar_meta.json",
+            "truth": {"yield": list(zip(cats, vals))}, "tol": ("lin", 0.45)}
 
 
-def check_recovery(csv_path: str, truth: dict, tol_abs: float = 0.35,
-                   tol_rel: float = 0.05) -> dict:
-    import csv as csvmod
-    recovered: dict = {}
-    with open(csv_path, encoding="utf-8") as fh:
-        for row in csvmod.DictReader(fh):
-            s = row["series"]
-            recovered.setdefault(s, []).append((float(row["x"]), float(row["y"])))
-    report = {}
-    for hexc, pts in truth.items():
-        name = None
-        # map series name by color order in meta: series names are series1..N
-        all_ok = None
-    # simpler: compare by nearest x
-    for name, rpts in recovered.items():
-        tpts = list(truth.values())[0] if len(truth) == 1 else None
-        if tpts is None:
-            continue
-        errs = []
-        for tx, ty in tpts:
-            best = min(rpts, key=lambda p: abs(p[0] - tx))
-            if abs(best[0] - tx) > 0.35:
-                continue
-            errs.append(abs(best[1] - ty))
-        if errs:
-            report[name] = {"n": len(errs),
-                            "max_abs_err": round(max(errs), 4),
-                            "mean_abs_err": round(sum(errs) / len(errs), 4),
-                            "pass": max(errs) <= max(tol_abs, tol_rel * 10)}
-    return report
+def case_partial_spines(o):
+    W, H = 640, 480
+    L, R, T, B = 100, 580, 70, 410
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    _frame(d, L, R, T, B, color=GRAY, box=False)   # gray, left+bottom only
+    cal = make_cal(L, R, T, B, 0, 10, 0, 40)
+    xs = [i * 0.5 for i in range(21)]
+    truth = {}
+    for name, rgb, off in (("A", BLUE, 0), ("B", RED, 10)):
+        ys = [10 + off + 8 * math.exp(-((x - 5) ** 2) / 4) for x in xs]
+        truth[name] = list(zip(xs, ys))
+        _line_series(d, xs, ys, rgb, cal, width=2)
+    _ticks(d, L, B, R, T, [0, 5, 10], [0, 10, 20, 30, 40], cal)
+    img.save(f"{o}/partial_spines.png")
+    meta = {"chart_type": "line",
+            "axes": {"x": {"type": "linear", "label": "x", "range": [0, 10],
+                           "ticks": [0, 5, 10]},
+                     "y": {"type": "linear", "label": "y", "range": [0, 40],
+                           "ticks": [0, 10, 20, 30, 40]}},
+            "series": [{"name": "A", "color": "#1f77b4"},
+                       {"name": "B", "color": "#d62728"}]}
+    json.dump(meta, open(f"{o}/partial_spines_meta.json", "w", encoding="utf-8"), indent=1)
+    return {"image": f"{o}/partial_spines.png", "meta": f"{o}/partial_spines_meta.json",
+            "truth": truth, "tol": ("lin", 1.2)}
+
+
+def case_transparent(o):
+    W, H = 640, 480
+    L, R, T, B = 90, 600, 60, 420
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))  # fully transparent bg
+    d = ImageDraw.Draw(img)
+    _frame(d, L, R, T, B)
+    cal = make_cal(L, R, T, B, 0, 10, 0, 50)
+    xs = list(range(11))
+    truth = {}
+    for name, rgb, off in (("s1", BLUE, 5), ("s2", GREEN, 20)):
+        ys = [12 + off + 3 * math.sin(0.9 * x) for x in xs]
+        truth[name] = list(zip(xs, ys))
+        _line_series(d, xs, ys, rgb, cal)
+    _ticks(d, L, B, R, T, [0, 5, 10], [0, 25, 50], cal)
+    img.save(f"{o}/transparent.png")
+    meta = {"chart_type": "line",
+            "axes": {"x": {"type": "linear", "label": "t", "ticks": [0, 10]},
+                     "y": {"type": "linear", "label": "v", "ticks": [0, 25, 50]}},
+            "series": [{"name": "s1", "color": "#1f77b4"},
+                       {"name": "s2", "color": "#2ca02c"}]}
+    json.dump(meta, open(f"{o}/transparent_meta.json", "w", encoding="utf-8"), indent=1)
+    return {"image": f"{o}/transparent.png", "meta": f"{o}/transparent_meta.json",
+            "truth": truth, "tol": ("lin", 0.6)}
+
+
+def case_named_mixed(o):
+    W, H = 640, 480
+    L, R, T, B = 90, 600, 60, 420
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    _frame(d, L, R, T, B)
+    cal = make_cal(L, R, T, B, 0, 8, 0, 12)
+    xs = list(range(9))
+    ys = [4 + 2.5 * math.sin(0.8 * x) for x in xs]
+    truth = {"curve": list(zip(xs, ys))}
+    _line_series(d, xs, ys, (70, 130, 180), cal)  # steelblue
+    vals = [3.0, 6.0, 4.5, 8.0, 5.0, 7.0]
+    cats = [1.5, 3.0, 4.5, 6.0]
+    for c, v in zip(cats, [3.0, 8.0, 4.5, 7.0]):
+        xc = cal["x"](c)
+        d.rectangle([xc - 10, cal["y"](v), xc + 10, B], fill=(255, 99, 71))  # tomato
+    truth["bars"] = list(zip(cats, [3.0, 8.0, 4.5, 7.0]))
+    _ticks(d, L, B, R, T, [0, 4, 8], [0, 6, 12], cal)
+    img.save(f"{o}/named_mixed.png")
+    meta = {"axes": {"x": {"type": "linear", "label": "x", "ticks": [0, 8]},
+                     "y": {"type": "linear", "label": "y", "ticks": [0, 6, 12]}},
+            "series": [{"name": "curve", "color": "steelblue", "type": "line"},
+                       {"name": "bars", "color": "tomato", "type": "bar"}]}
+    json.dump(meta, open(f"{o}/named_mixed_meta.json", "w", encoding="utf-8"), indent=1)
+    return {"image": f"{o}/named_mixed.png", "meta": f"{o}/named_mixed_meta.json",
+            "truth": truth, "tol": ("lin", 0.55)}
+
+
+def case_flat_meta(o):
+    W, H = 640, 480
+    L, R, T, B = 90, 600, 60, 420
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    _frame(d, L, R, T, B)
+    cal = make_cal(L, R, T, B, 0, 10, 0, 1)
+    xs = [i for i in range(11)]
+    truth = {}
+    for name, rgb, off in (("probe1", BLUE, 0.15), ("probe2", (255, 140, 0), -0.15)):
+        ys = [0.5 + off + 0.15 * math.sin(1.0 * x) for x in xs]
+        truth[name] = list(zip(xs, ys))
+        _line_series(d, xs, ys, rgb, cal)
+    _ticks(d, L, B, R, T, [0, 5, 10], [0, 0.5, 1], cal)
+    img.save(f"{o}/flat_meta.png")
+    meta = {"x_axis": {"type": "linear", "ticks": [0, 5, 10], "label": "distance"},
+            "y_axis": {"axis_type": "linear", "ticks": [0, 0.5, 1], "label": "ratio"},
+            "series": [{"label": "probe1", "rgb": [31, 119, 180], "type": "line"},
+                       {"label": "probe2", "rgb": [255, 140, 0], "type": "line"}]}
+    json.dump(meta, open(f"{o}/flat_meta_meta.json", "w", encoding="utf-8"), indent=1)
+    return {"image": f"{o}/flat_meta.png", "meta": f"{o}/flat_meta_meta.json",
+            "truth": truth, "tol": ("lin", 0.05)}
+
+
+def case_thin_aa(o):
+    # draw at 2x then downscale -> anti-aliased thin strokes
+    W, H = 1280, 960
+    L, R, T, B = 180, 1200, 120, 840
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    _frame(d, L, R, T, B, width=4)
+    cal = make_cal(L, R, T, B, 0, 10, 0, 20)
+    xs = list(range(11))
+    truth = {}
+    for name, rgb, off in (("thin1", BLUE, 0), ("thin2", RED, 6)):
+        ys = [8 + off + 2.0 * math.sin(1.0 * x) for x in xs]
+        truth[name] = list(zip(xs, ys))
+        _line_series(d, xs, ys, rgb, cal, width=2)
+    for v in (0, 5, 10):
+        px = cal["x"](v)
+        d.line([px, B, px, B + 10], fill="black", width=2)
+    for v in (0, 10, 20):
+        py = cal["y"](v)
+        d.line([L - 10, py, L, py], fill="black", width=2)
+    img = img.resize((640, 480), Image.LANCZOS)
+    img.save(f"{o}/thin_aa.png")
+    meta = {"chart_type": "line",
+            "axes": {"x": {"type": "linear", "label": "x", "ticks": [0, 10]},
+                     "y": {"type": "linear", "label": "y", "ticks": [0, 10, 20]}},
+            "series": [{"name": "thin1", "color": "#1f77b4"},
+                       {"name": "thin2", "color": "#d62728"}]}
+    json.dump(meta, open(f"{o}/thin_aa_meta.json", "w", encoding="utf-8"), indent=1)
+    return {"image": f"{o}/thin_aa.png", "meta": f"{o}/thin_aa_meta.json",
+            "truth": truth, "tol": ("lin", 0.7)}
+
+
+def case_jpeg(o):
+    W, H = 640, 480
+    L, R, T, B = 90, 600, 60, 420
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    _frame(d, L, R, T, B)
+    cal = make_cal(L, R, T, B, 0, 10, 0, 100)
+    xs = list(range(11))
+    truth = {}
+    for name, rgb, off in (("j1", BLUE, 0), ("j2", GREEN, 25)):
+        ys = [40 + off + 12 * math.sin(0.7 * x) for x in xs]
+        truth[name] = list(zip(xs, ys))
+        _line_series(d, xs, ys, rgb, cal)
+    _ticks(d, L, B, R, T, [0, 5, 10], [0, 50, 100], cal)
+    img.save(f"{o}/jpeg_case.jpg", quality=88)
+    meta = {"chart_type": "line",
+            "axes": {"x": {"type": "linear", "label": "x", "ticks": [0, 5, 10]},
+                     "y": {"type": "linear", "label": "y", "ticks": [0, 50, 100]}},
+            "series": [{"name": "j1", "color": "#1f77b4"},
+                       {"name": "j2", "color": "#2ca02c"}]}
+    json.dump(meta, open(f"{o}/jpeg_case_meta.json", "w", encoding="utf-8"), indent=1)
+    return {"image": f"{o}/jpeg_case.jpg", "meta": f"{o}/jpeg_case_meta.json",
+            "truth": truth, "tol": ("lin", 2.5)}
+
+
+def case_no_axes(o):
+    """Negative case: a colored curve with no axes at all — must fail honestly."""
+    W, H = 640, 480
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    pts = [(60 + i * 52, 240 + 60 * math.sin(i * 0.9)) for i in range(11)]
+    d.line(pts, fill=BLUE, width=3)
+    img.save(f"{o}/no_axes.png")
+    meta = {"chart_type": "line",
+            "axes": {"x": {"type": "linear", "ticks": [0, 1]},
+                     "y": {"type": "linear", "ticks": [0, 1]}},
+            "series": [{"name": "loose", "color": "#1f77b4"}]}
+    json.dump(meta, open(f"{o}/no_axes_meta.json", "w", encoding="utf-8"), indent=1)
+    return {"image": f"{o}/no_axes.png", "meta": f"{o}/no_axes_meta.json",
+            "truth": None, "expect": "failed"}
+
+
+CASES = [case_line_linear, case_line_log, case_bars, case_partial_spines,
+         case_transparent, case_named_mixed, case_flat_meta, case_thin_aa,
+         case_jpeg, case_no_axes]
 
 
 def main() -> int:
@@ -150,19 +325,15 @@ def main() -> int:
     ap.add_argument("--out", default="examples_out")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
-    o = args.out
-
-    case1 = draw_line_chart(f"{o}/line_linear.png", f"{o}/line_linear_meta.json")
-    case2 = draw_line_chart(f"{o}/line_log.png", f"{o}/line_log_meta.json", log_y=True, n_series=3)
-    case3 = draw_bar_chart(f"{o}/bar.png", f"{o}/bar_meta.json")
-
-    # ground truth for recovery checks
-    gt = {"line_linear": case1["truth"], "line_log": case2["truth"], "bar": case3["truth"]}
-    with open(f"{o}/ground_truth.json", "w", encoding="utf-8") as fh:
-        json.dump(gt, fh, indent=1)
-    for name in ("line_linear", "line_log", "bar"):
-        print(os.path.join(o, name))
-    print("generated 3 sample cases + ground truth")
+    manifest = []
+    for fn in CASES:
+        info = fn(args.out)
+        info["case"] = fn.__name__
+        manifest.append(info)
+        print(f"{fn.__name__}: {info['image']}")
+    with open(os.path.join(args.out, "ground_truth.json"), "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, indent=1)
+    print(f"generated {len(manifest)} cases + ground truth")
     return 0
 
 

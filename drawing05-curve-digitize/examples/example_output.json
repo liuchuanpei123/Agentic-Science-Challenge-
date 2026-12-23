@@ -1,5 +1,5 @@
 {
- "_note": "EXAMPLE ONLY - 示意输出：对 examples/make_sample.py 生成的合成双系列线性折线图运行 scripts/digitize.py 的真实产物节选；非任何正式测评案例的结果。",
+ "_note": "EXAMPLE ONLY - 示意输出：对 examples/make_sample.py 生成的合成双系列线性折线图运行包根 digitize.py 的真实产物节选；非任何正式测评案例的结果。",
  "input": {
   "image": "line_linear.png",
   "meta": "line_linear_meta.json"
@@ -7,16 +7,17 @@
  "status": "success",
  "frame": {
   "left": 90,
-  "right": 600,
-  "top": 60,
-  "bottom": 420
+  "bottom": 419,
+  "right": 599,
+  "top": 60
  },
  "calibration": {
   "x": {
    "kind": "linear",
+   "method": "ticks_at_edges",
    "pixel": [
     90,
-    600
+    599
    ],
    "value": [
     0.0,
@@ -25,8 +26,9 @@
   },
   "y": {
    "kind": "linear",
+   "method": "tick_fit",
    "pixel": [
-    420,
+    419,
     60
    ],
    "value": [
@@ -36,28 +38,25 @@
   }
  },
  "series": {
-  "series1": 400,
-  "series2": 400
+  "series1": 500,
+  "series2": 500
  },
  "svg_info": {
-  "svg_bytes": 11447,
-  "text_elements": 10,
-  "vector_paths": 18
+  "svg_bytes": 13385,
+  "text_elements": 8,
+  "vector_paths": 14,
+  "has_raster_image": false
  },
  "data_csv_head": [
   "series,x,y",
-  "series1,0.0196078,8.04167",
-  "series1,0.0392157,8.08333",
-  "series1,0.0588235,8.125"
+  "series1,0.019646,8.041667",
+  "series1,0.039293,8.083333",
+  "series1,0.058939,8.125"
  ],
- "data_csv_rows": 800,
- "recovery_accuracy": {
-  "linear_2series": "max_abs_err 0.076 / 全量程 30 (≈0.25%)",
-  "log_y_3series": "max_abs_err 0.051 (相对<0.5%)",
-  "bar_6": "max_abs_err 0.028 / 全量程 10 (≈0.3%)"
- },
+ "data_csv_rows": 1000,
  "uncertainty": [
-  "points_extracted:series1=400",
-  "points_extracted:series2=400"
+  "x_tick_fit_unreliable(px=6,meta=2)",
+  "points_extracted:series1=500",
+  "points_extracted:series2=500"
  ]
 }
