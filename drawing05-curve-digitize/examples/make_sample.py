@@ -315,9 +315,91 @@ def case_no_axes(o):
             "truth": None, "expect": "failed"}
 
 
+def case_contract_flat(o):
+    """Official flat meta schema: x_ticks/y_ticks/y_scale/xlabel/ylabel/title,
+    series[].kind — exactly as the platform contract documents it."""
+    W, H = 640, 480
+    L, R, T, B = 90, 600, 60, 420
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    _frame(d, L, R, T, B)
+    cal = make_cal(L, R, T, B, 0, 160, 2.4, 4.1)
+    xs = [i * 8 for i in range(21)]
+    truth = {}
+    for name, rgb, base in (("0.1 C", BLUE, 2.6), ("1 C", (255, 127, 14), 3.6)):
+        ys = [base + 0.4 * math.cos(i / 5.0 + (0 if base > 3 else 0.5)) for i in range(21)]
+        truth[name] = list(zip(xs, ys))
+        _line_series(d, xs, ys, rgb, cal, width=3)
+    _ticks(d, L, B, R, T, [0, 40, 80, 120, 160], [2.5, 3.0, 3.5, 4.0], cal)
+    img.save(f"{o}/contract_flat.png")
+    meta = {"x_ticks": [0, 40, 80, 120, 160],
+            "y_ticks": [2.5, 3.0, 3.5, 4.0],
+            "y_scale": "linear",
+            "xlabel": "Specific capacity (mAh g\u207b\u00b9)",
+            "ylabel": "Voltage (V)",
+            "title": "Contract sample",
+            "series": [{"name": "0.1 C", "color": "#1f77b4", "kind": "line"},
+                       {"name": "1 C", "color": "#ff7f0e", "kind": "line"}]}
+    json.dump(meta, open(f"{o}/contract_flat_meta.json", "w", encoding="utf-8"),
+              ensure_ascii=False, indent=1)
+    return {"image": f"{o}/contract_flat.png", "meta": f"{o}/contract_flat_meta.json",
+            "truth": truth, "tol": ("lin", 0.12)}
+
+
+def case_contract_sticks(o):
+    W, H = 640, 480
+    L, R, T, B = 90, 600, 60, 420
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    _frame(d, L, R, T, B)
+    cal = make_cal(L, R, T, B, 0, 80, 0, 4.5)
+    sx = [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80]
+    sv = [1.0, 2.0, 1.5, 3.0, 2.5, 4.0, 3.2, 2.2, 1.8, 2.8, 3.6]
+    for x, v in zip(sx, sv):
+        px = cal["x"](x)
+        d.line([px, cal["y"](v), px, B], fill=GREEN, width=3)
+    _ticks(d, L, B, R, T, [0, 20, 40, 60, 80], [0, 1, 2, 3, 4], cal)
+    img.save(f"{o}/contract_sticks.png")
+    meta = {"x_ticks": [0, 20, 40, 60, 80],
+            "y_ticks": [0, 1, 2, 3, 4],
+            "y_scale": "linear",
+            "xlabel": "dose", "ylabel": "signal",
+            "series": [{"name": "response", "color": "#2ca02c", "kind": "sticks"}]}
+    json.dump(meta, open(f"{o}/contract_sticks_meta.json", "w", encoding="utf-8"),
+              ensure_ascii=False, indent=1)
+    return {"image": f"{o}/contract_sticks.png", "meta": f"{o}/contract_sticks_meta.json",
+            "truth": {"response": list(zip(sx, sv))}, "tol": ("lin", 0.12)}
+
+
+def case_contract_proportional(o):
+    """y_ticks: [] — value is the frame-height ratio (bottom 0, top 1)."""
+    W, H = 640, 480
+    L, R, T, B = 90, 600, 60, 420
+    img = Image.new("RGB", (W, H), "white")
+    d = ImageDraw.Draw(img)
+    _frame(d, L, R, T, B)
+    cal = make_cal(L, R, T, B, 0, 160, 0, 1)
+    xs = [i * 8 for i in range(21)]
+    ys = [0.2 + 0.05 * math.cos(i / 5.0) for i in range(21)]
+    _line_series(d, xs, ys, BLUE, cal, width=3)
+    _ticks(d, L, B, R, T, [0, 40, 80, 120, 160], [], cal)
+    img.save(f"{o}/contract_proportional.png")
+    meta = {"x_ticks": [0, 40, 80, 120, 160],
+            "y_ticks": [],
+            "y_scale": "linear",
+            "xlabel": "x", "ylabel": "height ratio",
+            "series": [{"name": "norm", "color": "#1f77b4", "kind": "line"}]}
+    json.dump(meta, open(f"{o}/contract_proportional_meta.json", "w", encoding="utf-8"),
+              ensure_ascii=False, indent=1)
+    return {"image": f"{o}/contract_proportional.png",
+            "meta": f"{o}/contract_proportional_meta.json",
+            "truth": {"norm": list(zip(xs, ys))}, "tol": ("lin", 0.02)}
+
+
 CASES = [case_line_linear, case_line_log, case_bars, case_partial_spines,
          case_transparent, case_named_mixed, case_flat_meta, case_thin_aa,
-         case_jpeg, case_no_axes]
+         case_jpeg, case_contract_flat, case_contract_sticks,
+         case_contract_proportional, case_no_axes]
 
 
 def main() -> int:

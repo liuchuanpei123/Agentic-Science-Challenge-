@@ -1,8 +1,8 @@
 {
- "_note": "EXAMPLE ONLY - 示意输出：对 examples/make_sample.py 生成的合成双系列线性折线图运行包根 digitize.py 的真实产物节选；非任何正式测评案例的结果。",
+ "_note": "EXAMPLE ONLY - 示意输出：对 examples/make_sample.py 生成的官方扁平契约合成案例（含 xlabel/ylabel/title、双系列折线、自动图例）运行包根 digitize.py 的真实产物节选；非任何正式测评案例的结果。",
  "input": {
-  "image": "line_linear.png",
-  "meta": "line_linear_meta.json"
+  "image": "contract_flat.png",
+  "meta": "contract_flat_meta.json"
  },
  "status": "success",
  "frame": {
@@ -14,14 +14,14 @@
  "calibration": {
   "x": {
    "kind": "linear",
-   "method": "ticks_at_edges",
+   "method": "tick_fit",
    "pixel": [
     90,
     599
    ],
    "value": [
     0.0,
-    10.0
+    160.0
    ]
   },
   "y": {
@@ -32,31 +32,30 @@
     60
    ],
    "value": [
-    0.0,
-    30.0
+    2.5,
+    4.0
    ]
   }
  },
  "series": {
-  "series1": 500,
-  "series2": 500
+  "0.1 C": 202,
+  "1 C": 500
  },
  "svg_info": {
-  "svg_bytes": 13385,
-  "text_elements": 8,
-  "vector_paths": 14,
+  "svg_bytes": 11062,
+  "text_elements": 12,
+  "vector_paths": 20,
   "has_raster_image": false
  },
  "data_csv_head": [
   "series,x,y",
-  "series1,0.019646,8.041667",
-  "series1,0.039293,8.083333",
-  "series1,0.058939,8.125"
+  "0.1 C,0.376618,2.946971",
+  "0.1 C,0.690342,2.946971",
+  "0.1 C,1.004067,2.944603"
  ],
- "data_csv_rows": 1000,
+ "data_csv_rows": 702,
  "uncertainty": [
-  "x_tick_fit_unreliable(px=6,meta=2)",
-  "points_extracted:series1=500",
-  "points_extracted:series2=500"
+  "points_extracted:0.1 C=202",
+  "points_extracted:1 C=500"
  ]
 }

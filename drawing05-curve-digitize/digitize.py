@@ -46,7 +46,7 @@ try:
 except ImportError:  # pragma: no cover
     Image = None  # type: ignore
 
-VERSION = "2.0.0"
+VERSION = "3.0.0"
 SVG_NS = "http://www.w3.org/2000/svg"
 
 WHITE = (255.0, 255.0, 255.0)
@@ -171,7 +171,9 @@ def _extract_range(ad: Dict[str, Any]) -> Optional[Tuple[float, float]]:
 def _extract_label(ad: Dict[str, Any], axis: str, meta: Dict[str, Any]) -> str:
     lab = _first(ad, ("label", "name", "title", "axis_name", "axis_label"))
     if lab is None:
-        lab = meta.get(f"{axis}label") or meta.get(f"{axis}_label")
+        # official flat schema uses xlabel/ylabel (no underscore)
+        lab = (meta.get(f"{axis}label") or meta.get(f"{axis}_label")
+               or meta.get(f"{axis}_name"))
     return str(lab) if lab is not None else axis
 
 
@@ -235,6 +237,8 @@ def _parse_chart_type(spec: Any) -> Optional[str]:
     if spec is None:
         return None
     s = str(spec).lower()
+    if "stick" in s or "stem" in s:
+        return "sticks"
     if "bar" in s or "柱" in str(spec) or "竖棒" in str(spec):
         return "bar"
     if "line" in s or "curve" in s or "折线" in str(spec) or "曲线" in str(spec):
@@ -243,14 +247,29 @@ def _parse_chart_type(spec: Any) -> Optional[str]:
 
 
 def parse_meta(meta: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalize meta.json into {axes:{x,y}, chart_type, series, title}."""
+    """Normalize meta.json into {axes:{x,y}, chart_type, series, title}.
+
+    The platform's official S05 schema is a flat layout:
+      {"x_ticks": [...], "y_ticks": [...], "y_scale": "linear|log",
+       "xlabel": "...", "ylabel": "...", "title": "...",
+       "series": [{"name":..., "color":..., "kind": "line|sticks"}]}
+    An empty y_ticks list means the y value is the frame-height ratio
+    (bottom 0, top 1). Nested variants are still accepted.
+    """
     out: Dict[str, Any] = {"axes": {}, "series": [], "title": None}
     for axis in ("x", "y"):
         ad = _axis_dict(meta, axis)
+        kind = _norm_axis_kind(_first(ad, ("type", "axis_type", "scale",
+                                          "kind", "axis_scale")))
+        ticks = _extract_ticks(ad)
+        # official contract: empty y_ticks == proportional (frame-height ratio)
+        if axis == "y" and not ticks:
+            y_scale = str(_first(meta, ("y_scale", "yscale")) or "").lower()
+            if y_scale not in ("log", "log10"):
+                kind = "proportional"
         out["axes"][axis] = {
-            "kind": _norm_axis_kind(_first(ad, ("type", "axis_type", "scale",
-                                                "kind", "axis_scale"))),
-            "ticks": _extract_ticks(ad),
+            "kind": kind,
+            "ticks": ticks,
             "range": _extract_range(ad),
             "label": _extract_label(ad, axis, meta),
         }
@@ -258,7 +277,7 @@ def parse_meta(meta: Dict[str, Any]) -> Dict[str, Any]:
     gct = _parse_chart_type(_first(meta, ("chart_type", "chartType", "chart",
                                           "type", "figure_type", "plot_type")))
     out["chart_type"] = gct
-    ttl = _first(meta, ("title", "figure_title", "caption"))
+    ttl = _first(meta, ("title", "figure_title", "caption", "name"))
     out["title"] = str(ttl) if ttl else None
     # series list
     raw_series = None
@@ -318,7 +337,9 @@ def detect_frame(gray, img_arr) -> Dict[str, Optional[int]]:
     """Detect axis spines. Returns left/right/top/bottom (None if absent).
 
     A spine is an unsaturated, dark-ish, long straight line. Long but *colored*
-    horizontal runs (e.g. a flat data series) are ignored.
+    horizontal runs (e.g. a flat data series) are ignored. When only the
+    left/bottom spines exist, their own pixel extents give the missing top /
+    right frame edges.
     """
     h, w = gray.shape[:2]
     if np is not None:
@@ -375,7 +396,7 @@ def detect_frame(gray, img_arr) -> Dict[str, Optional[int]]:
     def width(g: Tuple[int, int]) -> int:
         return g[1] - g[0] + 1
 
-    # spine thickness <= 6 px; wider bands are treated as solid shading, not spines
+    # spine thickness <= 8 px; wider bands are treated as solid shading, not spines
     vg = [g for g in vg if width(g) <= 8]
     hg = [g for g in hg if width(g) <= 8]
 
@@ -385,6 +406,26 @@ def detect_frame(gray, img_arr) -> Dict[str, Optional[int]]:
     # a full frame yields two groups (top + bottom)
     top = center(hg[0]) if len(hg) >= 2 else None
     bottom = center(hg[-1]) if hg else None
+
+    # missing edges: use the pixel extents of the detected spines
+    if np is not None and vg:
+        g0, g1 = vg[0]
+        col_ink = straight[:, g0:g1 + 1].any(axis=1)
+        ys = np.where(col_ink)[0]
+        if len(ys):
+            if top is None:
+                top = int(ys.min())
+            if bottom is None:
+                bottom = int(ys.max())
+    if np is not None and hg:
+        g0, g1 = hg[-1]
+        row_ink = straight[g0:g1 + 1, :].any(axis=0)
+        xs = np.where(row_ink)[0]
+        if len(xs):
+            if left is None:
+                left = int(xs.min())
+            if right is None:
+                right = int(xs.max())
     return {"left": left, "right": right, "top": top, "bottom": bottom}
 
 
@@ -418,34 +459,112 @@ def _py_long_rows(img_arr, kind: str) -> List[int]:  # pragma: no cover
     return out
 
 
-def detect_ticks(gray, frame: Dict[str, Optional[int]]) -> Dict[str, List[int]]:
+def detect_ticks(gray, frame: Dict[str, Optional[int]],
+                 neutral_ink=None) -> Dict[str, List[int]]:
     """Detect tick marks protruding outside the detected spines.
 
-    A tick is a *vertically contiguous* ink segment spanning rows
-    bottom+1..bottom+3 (bottom edge) or columns left-3..left-1 (left edge),
-    with a narrow horizontal footprint. Text glyphs lower down are excluded
-    by the continuity requirement and the width cap."""
+    Only *neutral* (unsaturated, dark) ink counts, so colored data objects
+    never register as ticks. Bands are offset to avoid the spine's own
+    border pixels. A tick is a short mark whose neighbourhood along the
+    band is empty (glyph strokes continue and are rejected)."""
     h, w = gray.shape[:2]
     out: Dict[str, List[int]] = {"x": [], "y": []}
-    ink = gray < 150
+    ink = neutral_ink if neutral_ink is not None else (gray < 150)
+
+    def runs(vals: List[int], gap: int = 1) -> List[Tuple[int, int]]:
+        rr: List[Tuple[int, int]] = []
+        for v in vals:
+            if rr and v - rr[-1][1] <= gap:
+                rr[-1] = (rr[-1][0], v)
+            else:
+                rr.append((v, v))
+        return rr
 
     bottom = frame.get("bottom")
-    if bottom is not None and bottom + 3 < h:
-        band = ink[bottom + 1:bottom + 4, :]
+    if bottom is not None and bottom + 4 < h:
+        band = ink[bottom + 2:bottom + 5, :]      # skip the spine border rows
         cols_all = band.all(axis=0)
         cols = np.where(cols_all)[0].tolist()
-        for a, b in _runs(cols, gap=1):
-            if b - a <= 3:
+        for a, b in runs(cols, gap=1):
+            if b - a <= 3 and _isolated_x(ink, bottom + 2, a, b):
                 out["x"].append((a + b) / 2)
     left = frame.get("left")
-    if left is not None and left - 3 >= 0:
-        band = ink[:, left - 3:left]
+    if left is not None and left - 4 >= 0:
+        band = ink[:, left - 4:left - 1]          # skip the spine border col
         rows_all = band.all(axis=1)
         rws = np.where(rows_all)[0].tolist()
-        for a, b in _runs(rws, gap=1):
-            if b - a <= 3:
+        for a, b in runs(rws, gap=1):
+            if b - a <= 3 and _isolated_y(ink, left - 4, a, b):
                 out["y"].append((a + b) / 2)
     return out
+
+
+def _isolated_x(ink, row0: int, a: int, b: int) -> bool:
+    """A real bottom tick is a short mark with empty neighbours; a glyph
+    stroke continues sideways beyond the mark."""
+    rows = slice(row0, row0 + 3)
+    w = ink.shape[1]
+    for c in (a - 2, b + 2):
+        if 0 <= c < w and ink[rows, c].any():
+            return False
+    return True
+
+
+def _isolated_y(ink, col0: int, a: int, b: int) -> bool:
+    """A real left tick ends above/below the mark; glyph strokes continue."""
+    cols = slice(col0, col0 + 3)
+    seg_rows = range(max(0, a - 2), min(ink.shape[0], b + 3))
+    for y in seg_rows:
+        if a <= y <= b:
+            continue
+        if ink[y, cols].any():
+            return False
+    return True
+
+
+def detect_legend_boxes(gray, frame: Dict[str, int]) -> List[Tuple[int, int, int, int]]:
+    """Find legend boxes inside the axes: pairs of thin dark horizontal lines
+    with a similar x-span and a gap of 15..35% of the axes height. Returns
+    (x0, y0, x1, y1) boxes whose interior must not feed series extraction."""
+    boxes: List[Tuple[int, int, int, int]] = []
+    ink = gray < 150
+    h, w = gray.shape[:2]
+    l, r = frame["left"], frame["right"]
+    t, b = frame["top"], frame["bottom"]
+    width = r - l
+    if width <= 0:
+        return boxes
+    cands: List[Tuple[int, int, int]] = []
+    for y in range(t + 4, min(b - 3, h)):
+        row = ink[y, l + 2:r - 1]
+        cnt = int(row.sum())
+        if 0.10 * width <= cnt <= 0.70 * width:
+            xs = np.where(row)[0]
+            if len(xs):
+                # continuity: a legend border is one long run, not dotted text
+                runs = _runs(xs.tolist(), gap=2)
+                a, bb = max(runs, key=lambda rr: rr[1] - rr[0])
+                if (bb - a + 1) >= 0.09 * width:
+                    cands.append((y, l + 2 + a, l + 2 + bb))
+    for i in range(len(cands)):
+        y0, xa0, xb0 = cands[i]
+        for j in range(i + 1, len(cands)):
+            y1, xa1, xb1 = cands[j]
+            gap = y1 - y0
+            if gap < 15 or gap > 0.40 * (b - t):
+                continue
+            ov = min(xb0, xb1) - max(xa0, xa1)
+            span0 = xb0 - xa0
+            span1 = xb1 - xa1
+            if ov >= 0.80 * min(span0, span1) and ov > 0.08 * width:
+                boxes.append((max(xa0, xa1) - 2, y0 - 2, min(xb0, xb1) + 2, y1 + 2))
+            break  # the first matching partner suffices per top line
+    # deduplicate overlapping boxes
+    uniq: List[Tuple[int, int, int, int]] = []
+    for box in boxes:
+        if not any(abs(box[0] - u[0]) < 6 and abs(box[1] - u[1]) < 6 for u in uniq):
+            uniq.append(box)
+    return uniq
 
 
 def _runs(vals: List[int], gap: int = 1) -> List[Tuple[int, int]]:
@@ -473,18 +592,19 @@ class Calibration:
 
     def to_value(self, px: float) -> float:
         if self.kind == "proportional":
-            if self.p1 == self.p0:
+            # p0 is the frame bottom, p1 the frame top: bottom => 0, top => 1
+            if self.p0 == self.p1:
                 return 0.0
-            return (self.p1 - px) / (self.p1 - self.p0)
+            return (self.p0 - px) / (self.p0 - self.p1)
         if self.kind == "log":
             return 10 ** (self.slope * px + self.intercept)
         return self.slope * px + self.intercept
 
     def to_pixel(self, val: float) -> float:
         if self.kind == "proportional":
-            if self.p1 == self.p0:
+            if self.p0 == self.p1:
                 return self.p0
-            return self.p1 - val * (self.p1 - self.p0)
+            return self.p0 - val * (self.p0 - self.p1)
         z = math.log10(val) if self.kind == "log" else val
         if self.slope == 0:
             return self.p0
@@ -536,19 +656,33 @@ def build_calibration(norm: Dict[str, Any], axis: str, frame: Dict[str, Optional
 
     def try_tick_fit(tick_px_list: List[float], tick_vals: List[float],
                      kind_local: str) -> Optional[Calibration]:
-        if len(tick_px_list) < 2 or len(tick_vals) < 2 \
-                or len(tick_px_list) != len(tick_vals):
+        if len(tick_px_list) < 2 or len(tick_vals) < 2:
             return None
-        # geometric pairing: pixels ascend along the axis; values ascend along
-        # the x-axis (left->right) but DESCEND along the y-axis (top->bottom,
-        # pixel y grows downward). Both lists are rank-matched after sorting.
         px_sorted = sorted(tick_px_list)
-        val_sorted_desc = sorted(tick_vals, reverse=(axis == "y"))
+        # geometric pairing: pixels ascend along the axis; values ascend along
+        # the x-axis (left->right) but DESCEND along the y-axis (pixel y grows
+        # downward). Both lists are rank-matched after sorting.
+        val_sorted = sorted(tick_vals, reverse=(axis == "y"))
+        n_px, n_val = len(px_sorted), len(val_sorted)
+        if n_px != n_val:
+            # a denser tick grid than the declared subset (e.g. matplotlib's
+            # auto locator): accept an integer stride ONLY when the dense grid
+            # spans the whole frame (first/last marks on the frame edges),
+            # which is what makes first/last declared values pair with them
+            if n_px > n_val and (n_px - 1) % (n_val - 1) == 0:
+                stride = (n_px - 1) // (n_val - 1)
+                near0 = abs(px_sorted[0] - min(p0, p1)) <= 3
+                near1 = abs(px_sorted[-1] - max(p0, p1)) <= 3
+                if not (near0 and near1):
+                    return None
+                px_sorted = px_sorted[::stride]
+            else:
+                return None
         k = kind_local
-        if k == "log" and min(val_sorted_desc) <= 0:
+        if k == "log" and min(val_sorted) <= 0:
             k = "linear"
-        slope, intercept, mae = _fit(px_sorted, val_sorted_desc, k)
-        span = max(abs(v) for v in val_sorted_desc) or 1.0
+        slope, intercept, mae = _fit(px_sorted, val_sorted, k)
+        span = max(abs(v) for v in val_sorted) or 1.0
         if mae > 0.05 * span:
             return None
         vals_sorted = sorted(tick_vals)
@@ -595,10 +729,12 @@ def build_calibration(norm: Dict[str, Any], axis: str, frame: Dict[str, Optional
 # series masks (blend-aware)
 # --------------------------------------------------------------------------- #
 def series_masks(img_arr, frame: Dict[str, int], series: List[Dict[str, Any]],
-                 tol_pure: float = 70.0, tol_blend: float = 45.0
+                 tol_pure: float = 70.0, tol_blend: float = 45.0,
+                 exclude_boxes: Optional[List[Tuple[int, int, int, int]]] = None
                  ) -> Tuple[Dict[str, "np.ndarray"], List[str]]:
     """Boolean mask per declared series. A pixel belongs to the nearest series
-    color, matching both pure colors and white-blended (anti-aliased) ones."""
+    color, matching both pure colors and white-blended (anti-aliased) ones.
+    Pixels inside legend boxes are excluded (legend samples are not data)."""
     uncertainty: List[str] = []
     targets: Dict[str, Tuple[float, float, float]] = {}
     for s in series:
@@ -619,26 +755,30 @@ def series_masks(img_arr, frame: Dict[str, int], series: List[Dict[str, Any]],
     dists = np.stack([
         np.sqrt(((flat - np.array(targets[n])[None, :]) ** 2).sum(axis=1))
         for n in names
-    ], axis=1) if np is not None else None
-
-    # blend-aware distance: distance to the segment white->color
+    ], axis=1)
     blend_d = np.stack([
         _blend_distance(flat, np.array(targets[n])) for n in names
-    ], axis=1) if np is not None else None
-
-    if np is not None:
-        total = np.minimum(dists, blend_d)
-        nearest = total.argmin(axis=1)
-        ok = total.min(axis=1) <= tol_pure
-        masks = {}
-        idx2d = np.unravel_index(np.arange(flat.shape[0]), sub.shape[:2])
-        for i, n in enumerate(names):
-            sel = ok & (nearest == i)
-            m = np.zeros(sub.shape[:2], dtype=bool)
-            m[idx2d[0][sel], idx2d[1][sel]] = True
-            masks[n] = m
-        return masks, uncertainty
-    raise RuntimeError("numpy is required")  # pragma: no cover
+    ], axis=1)
+    total = np.minimum(dists, blend_d)
+    nearest = total.argmin(axis=1)
+    ok = total.min(axis=1) <= tol_pure
+    excluded = np.zeros(sub.shape[:2], dtype=bool)
+    if exclude_boxes:
+        for (x0, y0, x1, y1) in exclude_boxes:
+            lx0 = max(0, x0 - (l + 1))
+            ly0 = max(0, y0 - (t + 1))
+            lx1 = min(sub.shape[1], x1 - (l + 1) + 1)
+            ly1 = min(sub.shape[0], y1 - (t + 1) + 1)
+            if lx1 > lx0 and ly1 > ly0:
+                excluded[ly0:ly1, lx0:lx1] = True
+    masks: Dict[str, "np.ndarray"] = {}
+    idx2d = np.unravel_index(np.arange(flat.shape[0]), sub.shape[:2])
+    for i, n in enumerate(names):
+        sel = ok & (nearest == i) & ~excluded.ravel()
+        m = np.zeros(sub.shape[:2], dtype=bool)
+        m[idx2d[0][sel], idx2d[1][sel]] = True
+        masks[n] = m
+    return masks, uncertainty
 
 
 def _blend_distance(flat, color) -> "np.ndarray":
@@ -702,6 +842,18 @@ def extract_line(mask, cal_x: Calibration, cal_y: Calibration,
                 ok = abs(centers[x] - med) <= band
         if ok:
             xs_kept.append(x)
+    # cluster filter: keep x-clusters that carry a substantial share of the
+    # columns; isolated fragments (leftover legend samples, stray marks) are
+    # dropped. Gaps larger than 10 px break a cluster.
+    if xs_kept:
+        clusters: List[List[int]] = []
+        for x in xs_kept:
+            if clusters and x - clusters[-1][-1] <= 10:
+                clusters[-1].append(x)
+            else:
+                clusters.append([x])
+        biggest = max(len(c) for c in clusters)
+        xs_kept = [x for c in clusters if len(c) >= 0.20 * biggest for x in c]
     pts: List[Tuple[float, float]] = [
         (cal_x.to_value(off_x + x), cal_y.to_value(off_y + centers[x])) for x in xs_kept]
     if len(pts) > max_points:
@@ -711,7 +863,7 @@ def extract_line(mask, cal_x: Calibration, cal_y: Calibration,
 
 
 def extract_bars(mask, cal_x: Calibration, cal_y: Calibration,
-                 off_x: int = 0, off_y: int = 0
+                 off_x: int = 0, off_y: int = 0, min_width: int = 3
                  ) -> Tuple[List[Tuple[float, float]], int]:
     if np is None or not mask.any():
         return [], 0
@@ -726,14 +878,14 @@ def extract_bars(mask, cal_x: Calibration, cal_y: Calibration,
         if cur and x - cur[-1] <= 1:
             cur.append(x)
         else:
-            if cur and len(cur) >= 3:
+            if cur and len(cur) >= min_width:
                 runs.append((cur[0], cur[-1]))
             cur = [x]
-    if cur and len(cur) >= 3:
+    if cur and len(cur) >= min_width:
         runs.append((cur[0], cur[-1]))
     bars: List[Tuple[float, float]] = []
     for a, b in runs:
-        if b - a + 1 < 3:
+        if b - a + 1 < min_width:
             continue
         tops = [int(np.where(mask[:, x])[0].min()) for x in range(a, b + 1)
                 if mask[:, x].any()]
@@ -830,12 +982,14 @@ def render_svg(img_w: int, img_h: int, norm: Dict[str, Any], frame: Dict[str, in
     for s in series_defs:
         name, color = s["name"], s.get("color") or "#000000"
         pts = series_pts.get(name) or []
-        if not pts:
-            continue
         ctype = s.get("chart_type") or norm.get("chart_type") or "line"
         if isinstance(color, str) and not color.startswith("#"):
             c = _parse_color(color)
             color = "#%02x%02x%02x" % tuple(int(v) for v in c) if c else "#000000"
+        # the legend always lists every declared series (editable text)
+        legend_items.append((name, color, ctype))
+        if not pts:
+            continue
         if ctype == "bar":
             width_px = max(6.0, (right - left) / max(8, len(pts)) * 0.6)
             yb = cal_y.to_pixel(baseline_v)
@@ -846,12 +1000,19 @@ def render_svg(img_w: int, img_h: int, norm: Dict[str, Any], frame: Dict[str, in
                 d_parts.append(f"M {fmt(x0)} {fmt(cal_y.to_pixel(y))} H {fmt(x1)} "
                                f"V {fmt(yb)} H {fmt(x0)} Z")
             parts.append(f'<path d="{" ".join(d_parts)}" fill="{color}" stroke="none"/>')
+        elif ctype == "sticks":
+            yb = cal_y.to_pixel(baseline_v)
+            d_parts = []
+            for x, y in pts:
+                xp = cal_x.to_pixel(x)
+                d_parts.append(f"M {fmt(xp)} {fmt(cal_y.to_pixel(y))} V {fmt(yb)}")
+            parts.append(f'<path d="{" ".join(d_parts)}" fill="none" stroke="{color}" '
+                         f'stroke-width="2" stroke-linecap="butt"/>')
         else:
             d = "M " + " L ".join(f"{fmt(cal_x.to_pixel(x))} {fmt(cal_y.to_pixel(y))}"
                                   for x, y in pts)
             parts.append(f'<path d="{d}" fill="none" stroke="{color}" stroke-width="2" '
                          f'stroke-linejoin="round" stroke-linecap="round"/>')
-        legend_items.append((name, color, ctype))
     # axes
     parts.append(f'<line x1="{left}" y1="{bottom}" x2="{right}" y2="{bottom}" '
                  f'stroke="#000000" stroke-width="2"/>')
@@ -964,7 +1125,9 @@ def digitize(image_path: str, meta_path: str, outdir: str) -> Dict[str, Any]:
         return fail_outputs("plot frame not detected (no left/bottom spine)",
                             {"frame": frame_raw})
 
-    tick_px = detect_ticks(gray, frame_raw)
+    neutral_ink = (gray < 150) & (img_arr.max(axis=2).astype(int) -
+                                  img_arr.min(axis=2).astype(int) < 40)
+    tick_px = detect_ticks(gray, frame_raw, neutral_ink)
 
     cal_x = build_calibration(norm, "x", frame_raw, tick_px["x"], fb, uncertainty)
     cal_y = build_calibration(norm, "y", frame_raw, tick_px["y"], fb, uncertainty)
@@ -973,7 +1136,11 @@ def digitize(image_path: str, meta_path: str, outdir: str) -> Dict[str, Any]:
              "right": frame_raw["right"] if frame_raw["right"] is not None else fb["right"],
              "top": frame_raw["top"] if frame_raw["top"] is not None else fb["top"]}
 
-    masks, unc = series_masks(img_arr, frame, norm["series"])
+    legend_boxes = detect_legend_boxes(gray, frame)
+    if legend_boxes:
+        uncertainty.append(f"legend_boxes_excluded={len(legend_boxes)}")
+    masks, unc = series_masks(img_arr, frame, norm["series"],
+                              exclude_boxes=legend_boxes)
     uncertainty.extend(unc)
 
     rows: List[str] = ["series,x,y"]
@@ -989,10 +1156,11 @@ def digitize(image_path: str, meta_path: str, outdir: str) -> Dict[str, Any]:
             continue
         ctype = s.get("chart_type") or norm.get("chart_type") or "line"
         n_types[ctype if ctype in n_types else "line"] += 1
-        if ctype == "bar":
+        if ctype in ("bar", "sticks"):
             pts, nb = extract_bars(m, cal_x, cal_y,
-                                   off_x=frame["left"] + 1, off_y=frame["top"] + 1)
-            uncertainty.append(f"bars_detected:{name}={nb}")
+                                   off_x=frame["left"] + 1, off_y=frame["top"] + 1,
+                                   min_width=1 if ctype == "sticks" else 3)
+            uncertainty.append(f"{ctype}_detected:{name}={nb}")
         else:
             pts = extract_line(m, cal_x, cal_y,
                                frame_height=frame["bottom"] - frame["top"],
@@ -1057,7 +1225,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             fh.write("series,x,y\n")
         report = {"status": "failed", "reason": f"unhandled: {exc}"}
     result = {
-        "schema": "drawing05.digitize/v2",
+        "schema": "drawing05.digitize/v3",
         "skill": {"name": "curvedigitize-svg", "version": VERSION},
         "input": {"image": os.path.basename(argv[0]), "meta": os.path.basename(argv[1])},
         **report,
