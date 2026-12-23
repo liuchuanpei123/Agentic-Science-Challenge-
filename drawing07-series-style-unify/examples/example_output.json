@@ -1,0 +1,47 @@
+{
+ "_note": "EXAMPLE ONLY - 示意输出：对 scripts/make_fixture.py 生成的合成案例（镜像公开 input_manifest 01-03 结构）运行 scripts/unify.py 的真实产物节选；非任何正式测评案例的结果。",
+ "input": {
+  "case_dir": "fixture case 01-03 (series_a.svg + series_b.svg + style.json + assets_map.json + 3 asset SVGs)"
+ },
+ "figures": [
+  "series_a_unified.svg",
+  "series_b_unified.svg"
+ ],
+ "previews": [
+  "previews/series_a.png",
+  "previews/series_b.png"
+ ],
+ "colors_mapped": 41,
+ "fonts_set": 14,
+ "strokes_set": 16,
+ "assets_applied": {
+  "sample_tube.svg": 1,
+  "incubator.svg": 1,
+  "plate_reader.svg": 1
+ },
+ "assets_unmatched": [],
+ "labels_preserved": {
+  "series_a": true,
+  "series_b": true
+ },
+ "nodes_before_after": {
+  "series_a": [
+   23,
+   45
+  ],
+  "series_b": [
+   23,
+   45
+  ]
+ },
+ "preview_render": {
+  "ok": true,
+  "renderer": "pymupdf",
+  "dpi": 150.0,
+  "size_px": [
+   1584,
+   667
+  ]
+ },
+ "unfilled_fields": []
+}
