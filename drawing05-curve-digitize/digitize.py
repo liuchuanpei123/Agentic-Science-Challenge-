@@ -46,7 +46,7 @@ try:
 except ImportError:  # pragma: no cover
     Image = None  # type: ignore
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 SVG_NS = "http://www.w3.org/2000/svg"
 
 WHITE = (255.0, 255.0, 255.0)
@@ -464,38 +464,38 @@ def detect_ticks(gray, frame: Dict[str, Optional[int]],
     """Detect tick marks protruding outside the detected spines.
 
     Only *neutral* (unsaturated, dark) ink counts, so colored data objects
-    never register as ticks. Bands are offset to avoid the spine's own
-    border pixels. A tick is a short mark whose neighbourhood along the
-    band is empty (glyph strokes continue and are rejected)."""
+    never register as ticks. The band is offset off the spine border and,
+    when that finds too few marks, retried one pixel closer to the spine.
+    A tick is a short mark whose neighbourhood along the band is empty
+    (glyph strokes continue and are rejected)."""
     h, w = gray.shape[:2]
-    out: Dict[str, List[int]] = {"x": [], "y": []}
     ink = neutral_ink if neutral_ink is not None else (gray < 150)
 
-    def runs(vals: List[int], gap: int = 1) -> List[Tuple[int, int]]:
-        rr: List[Tuple[int, int]] = []
-        for v in vals:
-            if rr and v - rr[-1][1] <= gap:
-                rr[-1] = (rr[-1][0], v)
-            else:
-                rr.append((v, v))
-        return rr
+    def collect(off: int) -> Dict[str, List[int]]:
+        out: Dict[str, List[int]] = {"x": [], "y": []}
+        bottom = frame.get("bottom")
+        if bottom is not None and bottom + off + 3 < h:
+            band = ink[bottom + off:bottom + off + 3, :]
+            cols = np.where(band.all(axis=0))[0].tolist()
+            for a, b in _runs(cols, gap=1):
+                if b - a <= 3 and _isolated_x(ink, bottom + off, a, b):
+                    out["x"].append((a + b) / 2)
+        left = frame.get("left")
+        if left is not None and left - off - 3 >= 0:
+            band = ink[:, left - off - 3:left - off]
+            rws = np.where(band.all(axis=1))[0].tolist()
+            for a, b in _runs(rws, gap=1):
+                if b - a <= 3 and _isolated_y(ink, left - off - 3, a, b):
+                    out["y"].append((a + b) / 2)
+        return out
 
-    bottom = frame.get("bottom")
-    if bottom is not None and bottom + 4 < h:
-        band = ink[bottom + 2:bottom + 5, :]      # skip the spine border rows
-        cols_all = band.all(axis=0)
-        cols = np.where(cols_all)[0].tolist()
-        for a, b in runs(cols, gap=1):
-            if b - a <= 3 and _isolated_x(ink, bottom + 2, a, b):
-                out["x"].append((a + b) / 2)
-    left = frame.get("left")
-    if left is not None and left - 4 >= 0:
-        band = ink[:, left - 4:left - 1]          # skip the spine border col
-        rows_all = band.all(axis=1)
-        rws = np.where(rows_all)[0].tolist()
-        for a, b in runs(rws, gap=1):
-            if b - a <= 3 and _isolated_y(ink, left - 4, a, b):
-                out["y"].append((a + b) / 2)
+    out = collect(2)
+    if len(out["x"]) < 2 or len(out["y"]) < 2:
+        retry = collect(1)
+        if len(retry["x"]) > len(out["x"]):
+            out["x"] = retry["x"]
+        if len(retry["y"]) > len(out["y"]):
+            out["y"] = retry["y"]
     return out
 
 
@@ -522,10 +522,17 @@ def _isolated_y(ink, col0: int, a: int, b: int) -> bool:
     return True
 
 
-def detect_legend_boxes(gray, frame: Dict[str, int]) -> List[Tuple[int, int, int, int]]:
+def detect_legend_boxes(gray, frame: Dict[str, int],
+                        img_arr=None,
+                        series_colors: Optional[List[Tuple[float, float, float]]] = None
+                        ) -> List[Tuple[int, int, int, int]]:
     """Find legend boxes inside the axes: pairs of thin dark horizontal lines
-    with a similar x-span and a gap of 15..35% of the axes height. Returns
-    (x0, y0, x1, y1) boxes whose interior must not feed series extraction."""
+    with a similar x-span and a vertical gap of 15..40% of the axes height.
+
+    A box is accepted ONLY when its interior actually contains declared
+    series-colored pixels (a legend sample) — this keeps ordinary reference
+    lines or stray rules from being mistaken for a legend and swallowing real
+    data. The caller treats accepted boxes as exclusion zones."""
     boxes: List[Tuple[int, int, int, int]] = []
     ink = gray < 150
     h, w = gray.shape[:2]
@@ -559,11 +566,26 @@ def detect_legend_boxes(gray, frame: Dict[str, int]) -> List[Tuple[int, int, int
             if ov >= 0.80 * min(span0, span1) and ov > 0.08 * width:
                 boxes.append((max(xa0, xa1) - 2, y0 - 2, min(xb0, xb1) + 2, y1 + 2))
             break  # the first matching partner suffices per top line
-    # deduplicate overlapping boxes
+    # deduplicate and validate
     uniq: List[Tuple[int, int, int, int]] = []
     for box in boxes:
-        if not any(abs(box[0] - u[0]) < 6 and abs(box[1] - u[1]) < 6 for u in uniq):
-            uniq.append(box)
+        if any(abs(box[0] - u[0]) < 6 and abs(box[1] - u[1]) < 6 for u in uniq):
+            continue
+        x0, y0, x1, y1 = box
+        if (x1 - x0) * (y1 - y0) > 0.40 * max(1, width * (b - t)):
+            continue   # too big to be a legend
+        if img_arr is not None and series_colors:
+            sub = img_arr[max(0, y0):min(h, y1), max(0, x0):min(w, x1)].astype(float)
+            if sub.size == 0:
+                continue
+            flat = sub.reshape(-1, 3)
+            hit = np.zeros(flat.shape[0], dtype=bool)
+            for col in series_colors:
+                d = np.sqrt(((flat - np.array(col)[None, :]) ** 2).sum(axis=1))
+                hit |= d <= 60
+            if int(hit.sum()) < 8:
+                continue   # no series-colored sample inside -> not a legend
+        uniq.append(box)
     return uniq
 
 
@@ -810,7 +832,8 @@ def _median(vals: List[float]) -> float:
 def extract_line(mask, cal_x: Calibration, cal_y: Calibration,
                  max_points: int = 500,
                  frame_height: Optional[int] = None,
-                 off_x: int = 0, off_y: int = 0) -> List[Tuple[float, float]]:
+                 off_x: int = 0, off_y: int = 0,
+                 filter_clusters: bool = True) -> List[Tuple[float, float]]:
     """mask is a sub-region array; off_x/off_y convert local indices to the
     full-image pixel coordinates the calibration expects."""
     if np is None or not mask.any():
@@ -842,10 +865,14 @@ def extract_line(mask, cal_x: Calibration, cal_y: Calibration,
                 ok = abs(centers[x] - med) <= band
         if ok:
             xs_kept.append(x)
+    # guard: a filter must never zero out a series that has real columns
+    if centers and len(xs_kept) < 0.5 * len(centers):
+        xs_kept = sorted(centers)
     # cluster filter: keep x-clusters that carry a substantial share of the
     # columns; isolated fragments (leftover legend samples, stray marks) are
-    # dropped. Gaps larger than 10 px break a cluster.
-    if xs_kept:
+    # dropped. Applied only when it does NOT throw away most of the data
+    # (dashed or sparse series legitimately break into small clusters).
+    if filter_clusters and xs_kept:
         clusters: List[List[int]] = []
         for x in xs_kept:
             if clusters and x - clusters[-1][-1] <= 10:
@@ -853,7 +880,10 @@ def extract_line(mask, cal_x: Calibration, cal_y: Calibration,
             else:
                 clusters.append([x])
         biggest = max(len(c) for c in clusters)
-        xs_kept = [x for c in clusters if len(c) >= 0.20 * biggest for x in c]
+        kept_clusters = [c for c in clusters if len(c) >= 0.35 * biggest]
+        kept_n = sum(len(c) for c in kept_clusters)
+        if len(clusters) > 1 and kept_n >= 0.55 * len(xs_kept):
+            xs_kept = [x for c in kept_clusters for x in c]
     pts: List[Tuple[float, float]] = [
         (cal_x.to_value(off_x + x), cal_y.to_value(off_y + centers[x])) for x in xs_kept]
     if len(pts) > max_points:
@@ -1136,12 +1166,18 @@ def digitize(image_path: str, meta_path: str, outdir: str) -> Dict[str, Any]:
              "right": frame_raw["right"] if frame_raw["right"] is not None else fb["right"],
              "top": frame_raw["top"] if frame_raw["top"] is not None else fb["top"]}
 
-    legend_boxes = detect_legend_boxes(gray, frame)
+    series_colors = []
+    for s in norm["series"]:
+        c = _parse_color(s.get("color"))
+        if c is not None:
+            series_colors.append(c)
+    legend_boxes = detect_legend_boxes(gray, frame, img_arr, series_colors)
     if legend_boxes:
         uncertainty.append(f"legend_boxes_excluded={len(legend_boxes)}")
     masks, unc = series_masks(img_arr, frame, norm["series"],
                               exclude_boxes=legend_boxes)
     uncertainty.extend(unc)
+    masks_loose: Optional[Dict[str, "np.ndarray"]] = None
 
     rows: List[str] = ["series,x,y"]
     series_pts: Dict[str, List] = {}
@@ -1156,16 +1192,39 @@ def digitize(image_path: str, meta_path: str, outdir: str) -> Dict[str, Any]:
             continue
         ctype = s.get("chart_type") or norm.get("chart_type") or "line"
         n_types[ctype if ctype in n_types else "line"] += 1
-        if ctype in ("bar", "sticks"):
-            pts, nb = extract_bars(m, cal_x, cal_y,
+
+        def _extract(mask, filtered: bool):
+            if ctype in ("bar", "sticks"):
+                pts = extract_bars(mask, cal_x, cal_y,
                                    off_x=frame["left"] + 1, off_y=frame["top"] + 1,
-                                   min_width=1 if ctype == "sticks" else 3)
-            uncertainty.append(f"{ctype}_detected:{name}={nb}")
-        else:
-            pts = extract_line(m, cal_x, cal_y,
-                               frame_height=frame["bottom"] - frame["top"],
-                               off_x=frame["left"] + 1, off_y=frame["top"] + 1)
-            uncertainty.append(f"points_extracted:{name}={len(pts)}")
+                                   min_width=1 if ctype == "sticks" else 3)[0]
+                if not pts:
+                    # sticks/bars that never touch the visible baseline (e.g.
+                    # y-limits above zero): degrade to the top envelope
+                    pts = extract_line(mask, cal_x, cal_y,
+                                       frame_height=frame["bottom"] - frame["top"],
+                                       off_x=frame["left"] + 1,
+                                       off_y=frame["top"] + 1,
+                                       filter_clusters=filtered)
+                return pts
+            return extract_line(mask, cal_x, cal_y,
+                                frame_height=frame["bottom"] - frame["top"],
+                                off_x=frame["left"] + 1, off_y=frame["top"] + 1,
+                                filter_clusters=filtered)
+
+        pts = _extract(m, True)
+        if not pts:
+            # guard: exclusion zones / cluster filtering must never zero out a
+            # series that actually has pixels — retry unfiltered
+            if masks_loose is None:
+                masks_loose, _ = series_masks(img_arr, frame, norm["series"],
+                                              exclude_boxes=None)
+            lm = masks_loose.get(name)
+            if lm is not None and lm.any():
+                pts = _extract(lm, False)
+                if pts:
+                    uncertainty.append(f"unfiltered_fallback:{name}")
+        uncertainty.append(f"points_extracted:{name}={len(pts)}")
         series_pts[name] = pts
         counts[name] = len(pts)
         for x, y in pts:
@@ -1225,8 +1284,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             fh.write("series,x,y\n")
         report = {"status": "failed", "reason": f"unhandled: {exc}"}
     result = {
-        "schema": "drawing05.digitize/v3",
-        "skill": {"name": "curvedigitize-svg", "version": VERSION},
+        "schema": "drawing05.digitize/v3",        "skill": {"name": "curvedigitize-svg", "version": VERSION},
         "input": {"image": os.path.basename(argv[0]), "meta": os.path.basename(argv[1])},
         **report,
     }
