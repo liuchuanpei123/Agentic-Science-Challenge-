@@ -133,6 +133,29 @@ def main() -> int:
                 "has_vector": "<path" in svg or "<line" in svg,
                 "no_bitmap": "<image" not in svg and "base64" not in svg,
             }
+            # every declared tick value must appear as editable <text>
+            with open(info["meta"], encoding="utf-8") as fh:
+                meta = json.load(fh)
+            declared = []
+            for key in ("x_ticks", "y_ticks"):
+                vals = meta.get(key)
+                if isinstance(vals, list):
+                    declared.extend(vals)
+            axes_meta = meta.get("axes")
+            if isinstance(axes_meta, dict):
+                for group in axes_meta.values():
+                    if isinstance(group, dict) and isinstance(group.get("ticks"), list):
+                        declared.extend(group["ticks"])
+            missing_ticks = []
+            for v in declared:
+                try:
+                    label = str(v) if not isinstance(v, float) else (
+                        ("%g" % v))
+                except Exception:
+                    continue
+                if f">{label}<" not in svg:
+                    missing_ticks.append(label)
+            checks["tick_texts"] = not missing_ticks
             svg_ok = all(checks.values())
 
             status_line = f"[{'PASS' if all_ok and svg_ok else 'FAIL'}] {name}: status={result.get('status')}"

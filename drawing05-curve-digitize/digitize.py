@@ -46,7 +46,7 @@ try:
 except ImportError:  # pragma: no cover
     Image = None  # type: ignore
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 SVG_NS = "http://www.w3.org/2000/svg"
 
 WHITE = (255.0, 255.0, 255.0)
@@ -731,9 +731,11 @@ def build_calibration(norm: Dict[str, Any], axis: str, frame: Dict[str, Optional
         slope, intercept, _mae = _fit([p0, p1], [v0, v1], k)
         return Calibration(k, "range_at_edges", p0, p1, v0, v1, slope, intercept)
 
-    # declared first/last tick at the frame edges
+    # declared first/last tick at the frame edges (values always increase
+    # upward on the y-axis / rightward on the x-axis: use min/max, so a
+    # descending meta order can never flip the mapping)
     if len(ticks) >= 2:
-        v0, v1 = ticks[0], ticks[-1]
+        v0, v1 = min(ticks), max(ticks)
         if k == "log" and (v0 <= 0 or v1 <= 0):
             uncertainty.append("log_axis_nonpositive_tick_degraded_linear")
             k = "linear"
@@ -1050,20 +1052,22 @@ def render_svg(img_w: int, img_h: int, norm: Dict[str, Any], frame: Dict[str, in
                  f'stroke="#000000" stroke-width="2"/>')
     for v in xt:
         p = cal_x.to_pixel(v)
-        if not (left <= p <= right):
-            continue
-        parts.append(f'<line x1="{fmt(p)}" y1="{bottom}" x2="{fmt(p)}" y2="{bottom + 5}" '
-                     f'stroke="#000000" stroke-width="1"/>')
-        parts.append(f'<text x="{fmt(p)}" y="{bottom + 18}" font-size="12" fill="#000000" '
-                     f'text-anchor="middle">{_esc(fmt(v))}</text>')
+        pc = min(max(p, 6.0), img_w - 6.0)
+        # tick marks only inside the frame; the LABEL is always emitted so no
+        # declared tick value is ever missing from the SVG text layer
+        if left - 2.0 <= p <= right + 2.0:
+            parts.append(f'<line x1="{fmt(pc)}" y1="{bottom}" x2="{fmt(pc)}" '
+                         f'y2="{bottom + 5}" stroke="#000000" stroke-width="1"/>')
+        parts.append(f'<text x="{fmt(pc)}" y="{bottom + 18}" font-size="12" '
+                     f'fill="#000000" text-anchor="middle">{_esc(fmt(v))}</text>')
     for v in yt:
         p = cal_y.to_pixel(v)
-        if not (top <= p <= bottom):
-            continue
-        parts.append(f'<line x1="{left - 5}" y1="{fmt(p)}" x2="{left}" y2="{fmt(p)}" '
-                     f'stroke="#000000" stroke-width="1"/>')
-        parts.append(f'<text x="{left - 8}" y="{fmt(p + 4)}" font-size="12" fill="#000000" '
-                     f'text-anchor="end">{_esc(fmt(v))}</text>')
+        pc = min(max(p, 10.0), img_h - 10.0)
+        if top - 2.0 <= p <= bottom + 2.0:
+            parts.append(f'<line x1="{left - 5}" y1="{fmt(pc)}" x2="{left}" '
+                         f'y2="{fmt(pc)}" stroke="#000000" stroke-width="1"/>')
+        parts.append(f'<text x="{left - 8}" y="{fmt(pc + 4)}" font-size="12" '
+                     f'fill="#000000" text-anchor="end">{_esc(fmt(v))}</text>')
     parts.append(f'<text x="{(left + right) // 2}" y="{img_h - 8}" font-size="13" '
                  f'text-anchor="middle" fill="#000000">{_esc(x_name)}</text>')
     parts.append(f'<text x="14" y="{(top + bottom) // 2}" font-size="13" '
@@ -1178,6 +1182,9 @@ def digitize(image_path: str, meta_path: str, outdir: str) -> Dict[str, Any]:
                               exclude_boxes=legend_boxes)
     uncertainty.extend(unc)
     masks_loose: Optional[Dict[str, "np.ndarray"]] = None
+    if legend_boxes:
+        masks_loose, _ = series_masks(img_arr, frame, norm["series"],
+                                      exclude_boxes=None)
 
     rows: List[str] = ["series,x,y"]
     series_pts: Dict[str, List] = {}
@@ -1192,6 +1199,14 @@ def digitize(image_path: str, meta_path: str, outdir: str) -> Dict[str, Any]:
             continue
         ctype = s.get("chart_type") or norm.get("chart_type") or "line"
         n_types[ctype if ctype in n_types else "line"] += 1
+
+        # guard: an exclusion zone must never eat most of a series' pixels
+        # (a false-positive legend box over the data would do exactly that)
+        if masks_loose is not None:
+            lm0 = masks_loose.get(name)
+            if lm0 is not None and lm0.any() and m.sum() < 0.5 * lm0.sum():
+                m = lm0
+                uncertainty.append(f"legend_exclusion_ignored:{name}")
 
         def _extract(mask, filtered: bool):
             if ctype in ("bar", "sticks"):

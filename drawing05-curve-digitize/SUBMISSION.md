@@ -58,7 +58,11 @@ examples/example_output.json，标注 EXAMPLE）：
   y 量程内 max_abs_err 0.013，sticks 误差 0.007，比例轴误差 0.002；
   图例框被程序化检出并排除，其遮挡区如实缺列、不产出幻影点；
 - **SVG 文字完整性**：xlabel/ylabel/title/刻度/图例均以原生 `<text>`
-  写入（官方契约要求 SVG 文字可读），程序化断言全部在位；
+  写入（官方契约要求 SVG 文字可读）；**每一个 meta 声明的刻度值都保证
+  出现在 `<text>` 里，包括贴框边的 0 刻度**（边界容差 ±2px + 标签位置
+  钳制在画布内），自检对每个案例逐刻度断言；
+- **示例输出**：`example/data.csv` 与 `example/figure.svg` 为真实运行
+  产物（官方扁平契约合成案例），二者与自检使用同一管线；
 - **SVG 可编辑性**：程序化验证每个 SVG 含 `<text>` 与真矢量 `<path>`，
   `<image>`/base64 均不存在；
 - **CSV 契约**：表头恰为 `series,x,y`，全部行可解析；
@@ -81,7 +85,9 @@ digitize.py                    主脚本（包根目录，与平台调用约定�
 scripts/digitize.py            兼容 shim
 self_check.py                  十三案例自检
 examples/make_sample.py        合成样例生成器（13 案例 + 真值）
-examples/example_output.json   示例输出（标注 EXAMPLE）
+examples/example_output.json   示例输出说明（标注 EXAMPLE）
+example/data.csv               示例输出：官方扁平契约合成案例的恢复数据表
+example/figure.svg             示例输出：同一案例的重绘矢量图（含全部刻度/轴名/图例 <text>）
 SUBMISSION.md                  本文件
 ```
 

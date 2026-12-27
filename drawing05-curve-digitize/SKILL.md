@@ -143,6 +143,8 @@ digitize.py                    主脚本（包根目录，评测直接调用）
 scripts/digitize.py            兼容 shim（转发到根目录实现）
 self_check.py                  十三案例自检（恢复精度/SVG 可编辑/CSV/确定性/诚实失败/入口兼容）
 examples/make_sample.py        合成样例生成器（13 案例 + 真值：线性/对数/竖棒/部分轴/透明背景/命名色混排/字段变体/细抗锯齿线/JPEG/官方扁平契约×3/无轴负例）
-examples/example_output.json   示例输出（标注 EXAMPLE）
+examples/example_output.json   示例输出说明（标注 EXAMPLE）
+example/data.csv               示例输出：示例案例的恢复数据表（平台要求的 example/ 示例输出）
+example/figure.svg             示例输出：示例案例的重绘矢量图（平台要求的 example/ 示例输出）
 SUBMISSION.md                  提交说明
 ```
